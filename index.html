@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Adivinha na Testa!</title>
+  <meta name="description" content="Jogo de adivinhar com o celular na testa. Funciona offline.">
+  <meta name="theme-color" content="#6a1b9a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Na Testa">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" type="image/png" sizes="192x192">
+  <link rel="icon" href="icon-512.png" type="image/png" sizes="512x512">
+  <link rel="apple-touch-icon" href="icon-180.png" sizes="180x180">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="on-home">
+  <div id="app">
+
+    <!-- ===================== HOME ===================== -->
+    <main id="screen-home" class="screen active" aria-labelledby="home-title">
+      <header class="home-header">
+        <img class="logo" src="img/logo.webp" alt="" width="512" height="512" decoding="async">
+        <h1 id="home-title">Adivinha na Testa!</h1>
+        <p class="subtitle">Oi, Mateus! Bora jogar com o papai? 🎉</p>
+      </header>
+
+      <section class="card" aria-labelledby="cats-title">
+        <div class="card-head">
+          <h2 id="cats-title">Categorias</h2>
+          <button type="button" id="btn-all" class="pill-btn" aria-pressed="false">✨ Todas</button>
+        </div>
+        <div id="cats" class="chips" role="group" aria-label="Escolha as categorias"></div>
+        <p id="sel-info" class="sel-info" aria-live="polite"></p>
+      </section>
+
+      <section class="card" aria-labelledby="mode-title">
+        <h2 id="mode-title">Modo de jogo</h2>
+        <div class="segmented" role="radiogroup" aria-labelledby="mode-title">
+          <button type="button" class="seg" role="radio" data-mode="spin" aria-checked="true">
+            <span class="seg-emoji" aria-hidden="true">🎰</span>Girar<small>um por vez</small>
+          </button>
+          <button type="button" class="seg" role="radio" data-mode="round" aria-checked="false">
+            <span class="seg-emoji" aria-hidden="true">⏱️</span>Rodada<small>com tempo</small>
+          </button>
+        </div>
+
+        <div id="duration-box" class="duration-box">
+          <h3 id="dur-title">Duração da rodada</h3>
+          <div class="stepper">
+            <button type="button" id="dur-minus" class="round-btn" aria-label="Diminuir tempo">−</button>
+            <output id="dur-value" class="dur-value" aria-live="polite" aria-labelledby="dur-title">60 s</output>
+            <button type="button" id="dur-plus" class="round-btn" aria-label="Aumentar tempo">+</button>
+          </div>
+          <div class="dur-presets" role="group" aria-labelledby="dur-title">
+            <button type="button" class="preset" data-dur="30">30 s</button>
+            <button type="button" class="preset" data-dur="60">60 s</button>
+            <button type="button" class="preset" data-dur="90">90 s</button>
+            <button type="button" class="preset" data-dur="120">2 min</button>
+          </div>
+        </div>
+
+        <div class="toggles">
+          <button type="button" id="tg-sound" class="toggle" role="switch" aria-checked="true">
+            <span aria-hidden="true">🔊</span> Som
+          </button>
+          <button type="button" id="tg-vibrate" class="toggle" role="switch" aria-checked="true">
+            <span aria-hidden="true">📳</span> Vibrar
+          </button>
+        </div>
+      </section>
+
+      <details class="card howto">
+        <summary>❓ Como jogar</summary>
+        <ul>
+          <li><b>Girar:</b> aperte GIRAR, veja quem saiu e coloque o celular na testa sem olhar! Os outros dão dicas.</li>
+          <li><b>Rodada:</b> com o celular deitado na testa (tela virada para os outros), <b>incline para baixo</b> quando acertar ✔ e <b>para cima</b> para passar ↷.</li>
+          <li>Sem sensores? Toque no <b>lado direito</b> para acertar e no <b>lado esquerdo</b> para passar.</li>
+        </ul>
+      </details>
+
+      <div class="main-action">
+        <button type="button" id="btn-main" class="big-btn">🎰 GIRAR!</button>
+      </div>
+    </main>
+
+    <!-- ===================== GIRAR (ROLETA) ===================== -->
+    <section id="screen-spin" class="screen" aria-label="Sorteando">
+      <p class="spin-label">Sorteando…</p>
+      <div class="reel" aria-hidden="true">
+        <div class="reel-strip" id="reel-strip"></div>
+        <div class="reel-marker left">▶</div>
+        <div class="reel-marker right">◀</div>
+      </div>
+      <p class="visually-hidden" aria-live="polite" id="spin-status">Sorteando um personagem</p>
+    </section>
+
+    <!-- ===================== RESULTADO DO GIRO ===================== -->
+    <section id="screen-reveal" class="screen" aria-labelledby="reveal-word">
+      <div class="big-card" id="reveal-card">
+        <div class="big-emoji" id="reveal-emoji" aria-hidden="true"></div>
+        <div class="fit-box" id="reveal-box">
+          <h2 class="fit-text" id="reveal-word" aria-live="assertive"></h2>
+        </div>
+        <p class="big-cat" id="reveal-cat"></p>
+      </div>
+      <div class="corner-actions">
+        <button type="button" id="btn-home-from-reveal" class="small-btn">🏠 Início</button>
+        <button type="button" id="btn-spin-again" class="small-btn accent">🎰 Girar de novo</button>
+      </div>
+    </section>
+
+    <!-- ===================== SENSORES ===================== -->
+    <section id="screen-sensors" class="screen" aria-labelledby="sensors-title">
+      <div class="panel">
+        <div class="panel-emoji" aria-hidden="true">📱↕️</div>
+        <h2 id="sensors-title">Vamos usar os sensores?</h2>
+        <p>Com os sensores, é só <b>inclinar o celular para baixo</b> quando acertar e <b>para cima</b> para passar.</p>
+        <button type="button" id="btn-sensors-on" class="big-btn">📡 Ativar sensores</button>
+        <button type="button" id="btn-sensors-off" class="mid-btn">👆 Jogar só com toques</button>
+        <p id="sensor-msg" class="sensor-msg" role="status" aria-live="polite"></p>
+        <button type="button" id="btn-sensors-back" class="link-btn">← Voltar</button>
+      </div>
+    </section>
+
+    <!-- ===================== CONTAGEM ===================== -->
+    <section id="screen-countdown" class="screen" aria-labelledby="cd-title">
+      <h2 id="cd-title" class="cd-title">Coloque na testa! 🙆</h2>
+      <div class="cd-number" id="cd-number" aria-live="assertive">3</div>
+      <p class="cd-help" id="cd-help"></p>
+    </section>
+
+    <!-- ===================== RODADA ===================== -->
+    <section id="screen-play" class="screen" aria-label="Rodada em andamento">
+      <div class="hud">
+        <button type="button" id="btn-exit" class="hud-btn" aria-label="Sair da rodada">✕</button>
+        <div class="hud-timer" id="hud-timer" role="timer" aria-live="off">60</div>
+        <div class="hud-score" id="hud-score" aria-live="polite">✔ 0</div>
+      </div>
+      <div class="play-area" id="play-area">
+        <div class="tap-zone left" data-zone="pass" aria-hidden="true"><span>↷ Passou</span></div>
+        <div class="tap-zone right" data-zone="correct" aria-hidden="true"><span>Acertou ✔</span></div>
+        <div class="big-card play-card">
+          <div class="big-emoji" id="play-emoji" aria-hidden="true"></div>
+          <div class="fit-box" id="play-box">
+            <p class="fit-text" id="play-word" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+      <div class="sr-controls">
+        <button type="button" id="btn-sr-pass" class="visually-hidden-focusable">Passou</button>
+        <button type="button" id="btn-sr-correct" class="visually-hidden-focusable">Acertou</button>
+      </div>
+      <div class="portrait-banner" id="portrait-banner" aria-hidden="true">↻ Gire o celular (deitado)</div>
+      <div class="flash" id="flash" aria-hidden="true"><span id="flash-text"></span></div>
+    </section>
+
+    <!-- ===================== FIM ===================== -->
+    <section id="screen-results" class="screen" aria-labelledby="res-title">
+      <div class="results">
+        <h2 id="res-title" class="res-title">Fim de jogo! 🏁</h2>
+        <div class="res-score"><span id="res-score">0</span><small id="res-score-label">acertos</small></div>
+        <p class="res-msg" id="res-msg"></p>
+        <div class="res-lists">
+          <div class="res-col ok">
+            <h3>✔ Acertou (<span id="res-ok-count">0</span>)</h3>
+            <ul id="res-ok"></ul>
+          </div>
+          <div class="res-col skip">
+            <h3>↷ Passou (<span id="res-skip-count">0</span>)</h3>
+            <ul id="res-skip"></ul>
+          </div>
+        </div>
+        <div class="res-actions">
+          <button type="button" id="btn-res-home" class="mid-btn">🏠 Início</button>
+          <button type="button" id="btn-res-again" class="big-btn">🔁 Jogar de novo</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== OVERLAYS ===================== -->
+    <div class="overlay" id="rotate-overlay" role="dialog" aria-modal="true" aria-labelledby="rot-title" hidden>
+      <div class="overlay-box">
+        <div class="rotate-phone" aria-hidden="true">📱</div>
+        <h2 id="rot-title">Gire o celular!</h2>
+        <p>Deixe o celular <b>deitado</b> (paisagem) para jogar.</p>
+        <button type="button" id="btn-rotate-skip" class="mid-btn">Continuar assim</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="exit-overlay" role="dialog" aria-modal="true" aria-labelledby="exit-title" hidden>
+      <div class="overlay-box">
+        <h2 id="exit-title">Pausado ⏸️</h2>
+        <p>Quer sair da rodada?</p>
+        <div class="overlay-actions">
+          <button type="button" id="btn-exit-continue" class="big-btn">▶ Continuar</button>
+          <button type="button" id="btn-exit-confirm" class="mid-btn">🏁 Encerrar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="confetti" id="confetti" aria-hidden="true"></div>
+
+    <div class="debug" id="debug" hidden>
+      <div class="debug-read" id="debug-read">debug</div>
+      <div class="debug-btns">
+        <button type="button" data-sim="down">⬇ Baixo</button>
+        <button type="button" data-sim="neutral">● Neutro</button>
+        <button type="button" data-sim="up">⬆ Cima</button>
+        <button type="button" data-sim="gesture-down">⬇↩ Acerto</button>
+        <button type="button" data-sim="gesture-up">⬆↩ Passe</button>
+        <button type="button" data-sim="end">⏩ Fim</button>
+      </div>
+    </div>
+  </div>
+
+  <noscript><p style="padding:2rem;font-size:1.5rem">Este jogo precisa de JavaScript ligado.</p></noscript>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

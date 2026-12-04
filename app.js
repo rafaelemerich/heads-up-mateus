@@ -1,0 +1,961 @@
+/* Adivinha na Testa! — lógica do jogo (sem dependências). */
+(function () {
+  "use strict";
+
+  const DATA = window.HEADSUP_DATA || [];
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+  const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
+  const REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const COARSE_POINTER = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+
+  /* ================== Armazenamento seguro ================== */
+  const store = {
+    get(key, fallback) {
+      try {
+        const v = localStorage.getItem(key);
+        return v == null ? fallback : JSON.parse(v);
+      } catch (e) { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignorado */ }
+    },
+  };
+  const session = {
+    get(key, fallback) {
+      try {
+        const v = sessionStorage.getItem(key);
+        return v == null ? fallback : JSON.parse(v);
+      } catch (e) { return fallback; }
+    },
+    set(key, value) {
+      try { sessionStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* ignorado */ }
+    },
+  };
+
+  /* ================== Configurações ================== */
+  const DUR_MIN = 15, DUR_MAX = 300, DUR_STEP = 15;
+  const settings = Object.assign(
+    { cats: DATA.map((c) => c.id), mode: "spin", duration: 60, sound: true, vibrate: true },
+    store.get("hu-settings", {})
+  );
+  settings.cats = (settings.cats || []).filter((id) => DATA.some((c) => c.id === id));
+  if (!settings.cats.length) settings.cats = DATA.map((c) => c.id);
+  if (settings.mode !== "spin" && settings.mode !== "round") settings.mode = "spin";
+  settings.duration = clamp(Number(settings.duration) || 60, DUR_MIN, DUR_MAX);
+  const saveSettings = () => store.set("hu-settings", settings);
+
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+  /* ================== Baralho (sem repetição na sessão) ================== */
+  const Deck = {
+    used: new Set(session.get("hu-used", [])),
+    allItems() {
+      const out = [];
+      for (const cat of DATA) {
+        if (!settings.cats.includes(cat.id)) continue;
+        for (const [name, emoji] of cat.items) {
+          out.push({ id: cat.id + ":" + name, name, emoji: emoji || cat.emoji, cat });
+        }
+      }
+      return out;
+    },
+    /** Retorna o próximo item ainda não usado; reembaralha quando acabar. */
+    next() {
+      const all = this.allItems();
+      if (!all.length) return null;
+      let pool = all.filter((it) => !this.used.has(it.id));
+      if (!pool.length) {
+        all.forEach((it) => this.used.delete(it.id));
+        pool = all;
+        toast("🔀 Já saíram todas as palavras! Embaralhando de novo…");
+      }
+      const item = pool[Math.floor(Math.random() * pool.length)];
+      this.used.add(item.id);
+      session.set("hu-used", Array.from(this.used));
+      return item;
+    },
+    randomAny() {
+      const all = this.allItems();
+      return all[Math.floor(Math.random() * all.length)];
+    },
+  };
+
+  /* ================== Som (WebAudio) ================== */
+  const Sound = {
+    ctx: null,
+    unlock() {
+      try {
+        if (!this.ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          this.ctx = new AC();
+        }
+        if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+      } catch (e) { this.ctx = null; }
+    },
+    tone(freq, dur, opts = {}) {
+      if (!settings.sound || !this.ctx) return;
+      try {
+        const ctx = this.ctx;
+        const t0 = ctx.currentTime + (opts.delay || 0);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = opts.type || "sine";
+        osc.frequency.setValueAtTime(freq, t0);
+        if (opts.slideTo) osc.frequency.exponentialRampToValueAtTime(opts.slideTo, t0 + dur);
+        const vol = opts.vol == null ? 0.2 : opts.vol;
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.05);
+      } catch (e) { /* ignorado */ }
+    },
+    tick(pitch = 1) { this.tone(900 * pitch, 0.04, { type: "square", vol: 0.07 }); },
+    clock() { this.tone(1200, 0.05, { type: "triangle", vol: 0.15 }); },
+    fanfare() {
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((f, i) => this.tone(f, 0.18, { type: "triangle", vol: 0.22, delay: i * 0.11 }));
+      this.tone(1046.5, 0.6, { type: "triangle", vol: 0.22, delay: 0.46 });
+      this.tone(1318.5, 0.6, { type: "sine", vol: 0.12, delay: 0.46 });
+    },
+    correct() {
+      this.tone(784, 0.12, { type: "triangle", vol: 0.25 });
+      this.tone(1175, 0.22, { type: "triangle", vol: 0.25, delay: 0.1 });
+    },
+    pass() { this.tone(520, 0.3, { type: "sawtooth", vol: 0.1, slideTo: 180 }); },
+    beep() { this.tone(660, 0.18, { type: "square", vol: 0.12 }); },
+    go() { this.tone(990, 0.4, { type: "square", vol: 0.14 }); },
+    buzzer() {
+      this.tone(160, 0.7, { type: "sawtooth", vol: 0.2 });
+      this.tone(165, 0.7, { type: "square", vol: 0.08 });
+    },
+  };
+
+  function vibrate(pattern) {
+    if (!settings.vibrate) return;
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignorado */ }
+  }
+
+  /* ================== Wake Lock ================== */
+  const Wake = {
+    lock: null,
+    wanted: false,
+    async request() {
+      this.wanted = true;
+      if (!("wakeLock" in navigator) || document.visibilityState !== "visible") return;
+      if (this.lock && !this.lock.released) return;
+      try {
+        this.lock = await navigator.wakeLock.request("screen");
+        this.lock.addEventListener("release", () => { this.lock = null; });
+      } catch (e) { this.lock = null; }
+    },
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && Wake.wanted) Wake.request();
+  });
+
+  /* ================== Orientação / tela cheia ================== */
+  const isPortrait = () => window.matchMedia("(orientation: portrait)").matches;
+  function screenAngle() {
+    if (screen.orientation && typeof screen.orientation.angle === "number") return screen.orientation.angle;
+    if (typeof window.orientation === "number") return (window.orientation + 360) % 360;
+    return 0;
+  }
+  async function lockLandscape() {
+    try {
+      const el = document.documentElement;
+      if (COARSE_POINTER && !document.fullscreenElement && el.requestFullscreen) {
+        await el.requestFullscreen({ navigationUI: "hide" });
+      }
+    } catch (e) { /* ignorado */ }
+    try {
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape");
+    } catch (e) { /* não suportado (iOS, desktop) */ }
+  }
+  function unlockOrientation() {
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) { /* ignorado */ }
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    } catch (e) { /* ignorado */ }
+  }
+
+  /* ================== Sensores de inclinação ==================
+   * Usamos a direção da normal da tela (eixo z do aparelho) no mundo:
+   *   up = cos(beta) * cos(gamma)   (W3C: R = Rz(alpha)·Rx(beta)·Ry(gamma))
+   * up ≈ 0  → tela na vertical (celular na testa, tela para os outros)
+   * up < 0  → tela virando para o chão  → ACERTOU
+   * up > 0  → tela virando para o teto  → PASSOU
+   * Essa medida não depende de como o celular está girado no plano da tela (0/90/180/270°),
+   * então funciona em landscape para qualquer lado sem as descontinuidades de beta/gamma perto de ±90°.
+   * screen.orientation.angle é usado para saber se estamos em paisagem (aviso de girar) e no debug.
+   * Há uma zona neutra com re-armamento: depois de disparar, só dispara de novo após voltar ao neutro.
+   */
+  const TRIGGER_DEG = 32;   // inclinação além do neutro para disparar
+  const NEUTRAL_DEG = 16;   // faixa considerada "neutra" para re-armar
+  const NEUTRAL_HOLD_MS = 150;
+  const COOLDOWN_MS = 650;
+
+  const Tilt = {
+    listening: false,
+    hasData: false,
+    active: false,       // processando gestos (rodada em andamento)
+    armed: false,
+    baseline: 0,
+    angle: null,
+    lastFire: 0,
+    neutralSince: 0,
+    samples: [],
+    simOverride: false,
+    onTilt: null,
+    handler: null,
+
+    start() {
+      if (this.listening) return;
+      this.handler = (e) => {
+        if (this.simOverride) return;
+        if (e.beta == null || e.gamma == null) return;
+        this.hasData = true;
+        const b = (e.beta * Math.PI) / 180;
+        const g = (e.gamma * Math.PI) / 180;
+        const up = clamp(Math.cos(b) * Math.cos(g), -1, 1);
+        this.feed((Math.asin(up) * 180) / Math.PI);
+      };
+      window.addEventListener("deviceorientation", this.handler);
+      this.listening = true;
+    },
+    feed(theta) {
+      this.angle = theta;
+      const now = performance.now();
+      if (this.samples.length > 40) this.samples.shift();
+      this.samples.push(theta);
+      if (DEBUG) updateDebug();
+      if (!this.active) return;
+      const d = theta - this.baseline;
+      if (!this.armed) {
+        if (Math.abs(d) < NEUTRAL_DEG && now - this.lastFire > COOLDOWN_MS) {
+          if (!this.neutralSince) this.neutralSince = now;
+          if (now - this.neutralSince >= NEUTRAL_HOLD_MS) this.armed = true;
+        } else {
+          this.neutralSince = 0;
+        }
+        return;
+      }
+      if (d <= -TRIGGER_DEG) this.fire("correct", now);
+      else if (d >= TRIGGER_DEG) this.fire("pass", now);
+    },
+    fire(kind, now) {
+      this.armed = false;
+      this.neutralSince = 0;
+      this.lastFire = now;
+      if (this.onTilt) this.onTilt(kind);
+    },
+    /** Calibra o neutro com as últimas leituras (feitas durante a contagem). */
+    calibrate() {
+      const recent = this.samples.slice(-12).sort((a, b) => a - b);
+      const med = recent.length ? recent[Math.floor(recent.length / 2)] : 0;
+      this.baseline = Math.abs(med) <= 28 ? med : 0;
+    },
+    begin() {
+      this.calibrate();
+      this.armed = false;
+      this.neutralSince = 0;
+      this.lastFire = 0;
+      this.active = true;
+    },
+    end() { this.active = false; this.armed = false; },
+  };
+
+  /** Pede permissão (iOS) e começa a ouvir. Deve ser chamado dentro de um toque. */
+  function enableSensors() {
+    return new Promise((resolve) => {
+      const DOE = window.DeviceOrientationEvent;
+      if (!DOE || !window.isSecureContext) return resolve("unavailable");
+      const startAndCheck = () => {
+        Tilt.start();
+        if (Tilt.hasData) return resolve("ok");
+        let waited = 0;
+        const iv = setInterval(() => {
+          waited += 100;
+          if (Tilt.hasData) { clearInterval(iv); resolve("ok"); }
+          else if (waited >= 1500) { clearInterval(iv); resolve("nodata"); }
+        }, 100);
+      };
+      if (typeof DOE.requestPermission === "function") {
+        let p;
+        try { p = DOE.requestPermission(); } catch (e) { return resolve("denied"); }
+        Promise.resolve(p)
+          .then((state) => (state === "granted" ? startAndCheck() : resolve("denied")))
+          .catch(() => resolve("denied"));
+      } else {
+        startAndCheck();
+      }
+    });
+  }
+
+  /* ================== Navegação entre telas ================== */
+  let current = "home";
+  function show(name) {
+    $$(".screen").forEach((s) => s.classList.remove("active"));
+    const el = $("#screen-" + name);
+    el.classList.add("active");
+    document.body.className = "on-" + name;
+    current = name;
+    if (name === "home") window.scrollTo(0, 0);
+  }
+
+  /* ================== Utilidades de UI ================== */
+  let toastTimer = 0;
+  function toast(msg, ms = 2800) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), ms);
+  }
+
+  /** Ajusta o tamanho da fonte para o texto caber inteiro na caixa (busca binária). */
+  function fitText(textEl, box, maxPx) {
+    const W = box.clientWidth, H = box.clientHeight;
+    if (!W || !H) return;
+    let lo = 14, hi = Math.max(lo + 1, Math.min(maxPx || 600, H * 1.1));
+    const fits = () => box.scrollWidth <= W + 1 && box.scrollHeight <= H + 1 && textEl.scrollWidth <= W + 1;
+    textEl.style.fontSize = hi + "px";
+    if (fits()) return;
+    for (let i = 0; i < 14 && hi - lo > 1; i++) {
+      const mid = (lo + hi) / 2;
+      textEl.style.fontSize = mid + "px";
+      if (fits()) lo = mid; else hi = mid;
+    }
+    textEl.style.fontSize = Math.floor(lo) + "px";
+  }
+  function refit() {
+    if (current === "reveal") fitText($("#reveal-word"), $("#reveal-box"));
+    if (current === "play") fitText($("#play-word"), $("#play-box"));
+  }
+  let refitRaf = 0;
+  const scheduleRefit = () => {
+    cancelAnimationFrame(refitRaf);
+    refitRaf = requestAnimationFrame(() => { refit(); setTimeout(refit, 250); });
+  };
+  window.addEventListener("resize", scheduleRefit);
+  window.addEventListener("orientationchange", scheduleRefit);
+
+  function confetti() {
+    if (REDUCED_MOTION) return;
+    const box = $("#confetti");
+    box.textContent = "";
+    const bits = ["🎉", "⭐", "✨", "🎊", "💥", "🟡", "🟣", "🔵"];
+    for (let i = 0; i < 36; i++) {
+      const s = document.createElement("i");
+      s.textContent = bits[i % bits.length];
+      s.style.left = Math.random() * 100 + "%";
+      s.style.fontSize = 16 + Math.random() * 22 + "px";
+      s.style.setProperty("--dx", (Math.random() * 160 - 80).toFixed(0) + "px");
+      s.style.setProperty("--rot", (Math.random() * 900 - 450).toFixed(0) + "deg");
+      s.style.animationDuration = 1.6 + Math.random() * 1.4 + "s";
+      s.style.animationDelay = Math.random() * 0.35 + "s";
+      box.appendChild(s);
+    }
+    setTimeout(() => { box.textContent = ""; }, 3600);
+  }
+
+  /** Primeira interação: áudio + wake lock. */
+  function userKick() {
+    Sound.unlock();
+    Wake.request();
+  }
+
+  /* ================== HOME ================== */
+  const CAT_ICONS = new Set(["desenhos", "herois", "animais", "futebol", "filmes", "games", "profissoes", "objetos"]);
+
+  function renderCats() {
+    const box = $("#cats");
+    box.textContent = "";
+    for (const cat of DATA) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.dataset.id = cat.id;
+      b.style.setProperty("--c1", cat.colors[0]);
+      b.style.setProperty("--c2", cat.colors[1]);
+      const em = document.createElement("span");
+      em.className = "chip-emoji";
+      em.setAttribute("aria-hidden", "true");
+      em.textContent = cat.emoji;
+      // Ícone ilustrado da categoria (img/cat-<id>.webp); se falhar, volta para o emoji.
+      let icon = em;
+      if (CAT_ICONS.has(cat.id)) {
+        icon = document.createElement("img");
+        icon.className = "chip-icon";
+        icon.src = "img/cat-" + cat.id + ".webp";
+        icon.alt = "";
+        icon.width = 56;
+        icon.height = 56;
+        icon.decoding = "async";
+        icon.draggable = false;
+        icon.addEventListener("error", () => icon.replaceWith(em), { once: true });
+      }
+      const nm = document.createElement("span");
+      nm.className = "chip-name";
+      nm.textContent = cat.name;
+      const ct = document.createElement("span");
+      ct.className = "chip-count";
+      ct.textContent = cat.items.length + " itens";
+      const txt = document.createElement("span");
+      txt.className = "chip-text";
+      txt.append(nm, ct);
+      b.append(icon, txt);
+      b.setAttribute("aria-label", `${cat.name}, ${cat.items.length} itens`);
+      b.addEventListener("click", () => {
+        const i = settings.cats.indexOf(cat.id);
+        if (i >= 0) settings.cats.splice(i, 1); else settings.cats.push(cat.id);
+        saveSettings();
+        syncHome();
+      });
+      box.appendChild(b);
+    }
+  }
+
+  function syncHome() {
+    $$(".chip").forEach((c) => c.setAttribute("aria-pressed", String(settings.cats.includes(c.dataset.id))));
+    const allOn = settings.cats.length === DATA.length;
+    $("#btn-all").setAttribute("aria-pressed", String(allOn));
+    $("#btn-all").textContent = allOn ? "✖ Limpar" : "✨ Todas";
+
+    const total = DATA.filter((c) => settings.cats.includes(c.id)).reduce((n, c) => n + c.items.length, 0);
+    const info = $("#sel-info");
+    if (!settings.cats.length) {
+      info.textContent = "Escolha pelo menos uma categoria 👆";
+      info.classList.add("warn");
+    } else {
+      const n = settings.cats.length;
+      info.textContent = `${n} ${n === 1 ? "categoria" : "categorias"} · ${total} palavras`;
+      info.classList.remove("warn");
+    }
+
+    $$(".seg").forEach((s) => s.setAttribute("aria-checked", String(s.dataset.mode === settings.mode)));
+    $("#duration-box").hidden = settings.mode !== "round";
+    $("#dur-value").textContent = formatDur(settings.duration);
+    $$(".preset").forEach((p) => p.setAttribute("aria-pressed", String(Number(p.dataset.dur) === settings.duration)));
+    $("#dur-minus").disabled = settings.duration <= DUR_MIN;
+    $("#dur-plus").disabled = settings.duration >= DUR_MAX;
+
+    $("#tg-sound").setAttribute("aria-checked", String(settings.sound));
+    $("#tg-vibrate").setAttribute("aria-checked", String(settings.vibrate));
+    $("#tg-vibrate").hidden = !("vibrate" in navigator);
+
+    const main = $("#btn-main");
+    main.textContent = settings.mode === "spin" ? "🎰 GIRAR!" : "⏱️ COMEÇAR RODADA";
+    main.disabled = !settings.cats.length;
+  }
+
+  function formatDur(s) {
+    if (s < 60) return s + " s";
+    const m = Math.floor(s / 60), r = s % 60;
+    return r ? `${m}:${String(r).padStart(2, "0")}` : `${m} min`;
+  }
+
+  function bindHome() {
+    $("#btn-all").addEventListener("click", () => {
+      settings.cats = settings.cats.length === DATA.length ? [] : DATA.map((c) => c.id);
+      saveSettings();
+      syncHome();
+    });
+    $$(".seg").forEach((s) => s.addEventListener("click", () => {
+      settings.mode = s.dataset.mode;
+      saveSettings();
+      syncHome();
+    }));
+    const setDur = (v) => { settings.duration = clamp(v, DUR_MIN, DUR_MAX); saveSettings(); syncHome(); };
+    $("#dur-minus").addEventListener("click", () => setDur(settings.duration - DUR_STEP));
+    $("#dur-plus").addEventListener("click", () => setDur(settings.duration + DUR_STEP));
+    $$(".preset").forEach((p) => p.addEventListener("click", () => setDur(Number(p.dataset.dur))));
+    $("#tg-sound").addEventListener("click", () => {
+      settings.sound = !settings.sound;
+      saveSettings();
+      syncHome();
+      if (settings.sound) { Sound.unlock(); Sound.correct(); }
+    });
+    $("#tg-vibrate").addEventListener("click", () => {
+      settings.vibrate = !settings.vibrate;
+      saveSettings();
+      syncHome();
+      vibrate(60);
+    });
+    $("#btn-main").addEventListener("click", () => {
+      if (!settings.cats.length) return;
+      userKick();
+      if (settings.mode === "spin") startSpin();
+      else startRoundFlow(true);
+    });
+  }
+
+  function goHome() {
+    stopRound(true);
+    unlockOrientation();
+    $("#rotate-overlay").hidden = true;
+    $("#exit-overlay").hidden = true;
+    show("home");
+    syncHome();
+  }
+
+  /* ================== MODO GIRAR ================== */
+  let spinRaf = 0;
+  function startSpin() {
+    const target = Deck.next();
+    if (!target) return;
+    show("spin");
+    $("#spin-status").textContent = "Sorteando um personagem";
+
+    const strip = $("#reel-strip");
+    strip.textContent = "";
+    const COUNT = 42;
+    const TARGET_INDEX = COUNT - 2;
+    const items = [];
+    for (let i = 0; i < COUNT; i++) items.push(i === TARGET_INDEX ? target : Deck.randomAny());
+    for (const it of items) {
+      const row = document.createElement("div");
+      row.className = "reel-item";
+      const e = document.createElement("span");
+      e.className = "e";
+      e.textContent = it.emoji;
+      const t = document.createElement("span");
+      t.className = "t";
+      t.textContent = it.name;
+      row.append(e, t);
+      strip.appendChild(row);
+    }
+
+    const itemH = strip.firstChild.getBoundingClientRect().height || 100;
+    const startP = 1;
+    const endP = TARGET_INDEX;
+    const duration = REDUCED_MOTION ? 500 : 3400 + Math.random() * 600;
+    const ease = (t) => 1 - Math.pow(1 - t, 4); // easeOutQuart: rápido → devagar
+    const t0 = performance.now();
+    let lastIdx = -1;
+
+    cancelAnimationFrame(spinRaf);
+    const frame = (now) => {
+      const t = Math.min(1, (now - t0) / duration);
+      const p = startP + (endP - startP) * ease(t);
+      // item central p → topo da faixa em (p - 1) * itemH
+      strip.style.transform = `translate3d(0, ${(-(p - 1) * itemH).toFixed(2)}px, 0)`;
+      const idx = Math.round(p);
+      if (idx !== lastIdx) {
+        lastIdx = idx;
+        Sound.tick(1 + t * 0.4);
+        if (t > 0.6) vibrate(8);
+      }
+      if (t < 1) spinRaf = requestAnimationFrame(frame);
+      else setTimeout(() => reveal(target), 380);
+    };
+    spinRaf = requestAnimationFrame(frame);
+  }
+
+  function reveal(item) {
+    show("reveal");
+    $("#reveal-emoji").textContent = item.emoji;
+    $("#reveal-word").textContent = item.name;
+    $("#reveal-cat").textContent = item.cat.emoji + " " + item.cat.name;
+    $("#screen-reveal").style.background = `linear-gradient(135deg, ${item.cat.colors[0]}, ${item.cat.colors[1]})`;
+    fitText($("#reveal-word"), $("#reveal-box"));
+    scheduleRefit();
+    Sound.fanfare();
+    vibrate([40, 60, 120]);
+    confetti();
+  }
+
+  function bindSpin() {
+    $("#btn-spin-again").addEventListener("click", () => { userKick(); startSpin(); });
+    $("#btn-home-from-reveal").addEventListener("click", () => {
+      $("#screen-reveal").style.background = "";
+      goHome();
+    });
+  }
+
+  /* ================== MODO RODADA ================== */
+  // sensorMode: null = ainda não escolhido nesta sessão; "tilt"; "touch"
+  let sensorMode = null;
+  const R = {
+    playing: false,
+    paused: false,
+    locked: false,
+    endAt: 0,
+    remainingMs: 0,
+    timer: 0,
+    lastShownSec: -1,
+    item: null,
+    correct: [],
+    passed: [],
+    cdTimer: 0,
+  };
+
+  /** fromHome: vindo da tela inicial, oferece de novo os sensores se antes jogou só com toques. */
+  function startRoundFlow(fromHome) {
+    lockLandscape();
+    if (sensorMode === "tilt" || (sensorMode === "touch" && !fromHome)) startCountdown();
+    else {
+      $("#sensor-msg").textContent = "";
+      show("sensors");
+    }
+  }
+
+  function bindSensors() {
+    $("#btn-sensors-on").addEventListener("click", async () => {
+      userKick();
+      const btn = $("#btn-sensors-on");
+      btn.disabled = true;
+      $("#sensor-msg").textContent = "Ativando…";
+      const result = await enableSensors(); // requestPermission é chamado síncrono dentro do toque
+      btn.disabled = false;
+      if (result === "ok") {
+        sensorMode = "tilt";
+        $("#sensor-msg").textContent = "Sensores ligados! ✅";
+        setTimeout(startCountdown, 500);
+      } else {
+        sensorMode = "touch";
+        const msgs = {
+          denied: "Permissão negada. Vamos jogar com toques! 👆",
+          nodata: "Não encontrei os sensores. Vamos jogar com toques! 👆",
+          unavailable: "Este aparelho/navegador não tem sensores (ou a página não está em HTTPS). Vamos com toques! 👆",
+        };
+        $("#sensor-msg").textContent = msgs[result] || msgs.unavailable;
+        setTimeout(startCountdown, 1800);
+      }
+    });
+    $("#btn-sensors-off").addEventListener("click", () => {
+      userKick();
+      sensorMode = "touch";
+      startCountdown();
+    });
+    $("#btn-sensors-back").addEventListener("click", goHome);
+  }
+
+  function startCountdown() {
+    show("countdown");
+    const help = sensorMode === "tilt"
+      ? "⬇ Incline para BAIXO = Acertou   ·   ⬆ para CIMA = Passou"
+      : "👉 Toque à DIREITA = Acertou   ·   👈 à ESQUERDA = Passou";
+    $("#cd-help").textContent = help;
+    $("#cd-number").textContent = "3";
+    if (isPortrait()) {
+      $("#rotate-overlay").hidden = false;
+      $("#btn-rotate-skip").focus();
+      return; // espera girar ou "Continuar assim"
+    }
+    runCountdown();
+  }
+
+  function onOrientationMaybeChanged() {
+    if (current === "countdown" && !$("#rotate-overlay").hidden && !isPortrait()) {
+      $("#rotate-overlay").hidden = true;
+      runCountdown();
+    }
+    scheduleRefit();
+  }
+  window.matchMedia("(orientation: portrait)").addEventListener?.("change", onOrientationMaybeChanged);
+  window.addEventListener("orientationchange", () => setTimeout(onOrientationMaybeChanged, 200));
+
+  function runCountdown() {
+    clearTimeout(R.cdTimer);
+    let n = 3;
+    const num = $("#cd-number");
+    const step = () => {
+      if (current !== "countdown") return;
+      if (n > 0) {
+        num.textContent = String(n);
+        num.classList.remove("tick");
+        void num.offsetWidth;
+        num.classList.add("tick");
+        Sound.beep();
+        vibrate(30);
+        n--;
+        R.cdTimer = setTimeout(step, 1000);
+      } else {
+        num.textContent = "JÁ!";
+        num.classList.remove("tick");
+        void num.offsetWidth;
+        num.classList.add("tick");
+        Sound.go();
+        vibrate(120);
+        R.cdTimer = setTimeout(beginRound, 550);
+      }
+    };
+    step();
+  }
+
+  function beginRound() {
+    if (current !== "countdown") return;
+    R.correct = [];
+    R.passed = [];
+    R.playing = true;
+    R.paused = false;
+    R.locked = false;
+    R.remainingMs = settings.duration * 1000;
+    R.endAt = performance.now() + R.remainingMs;
+    R.lastShownSec = -1;
+    show("play");
+    $("#play-area").classList.toggle("touch-only", sensorMode !== "tilt");
+    updateScore();
+    nextWord();
+    if (sensorMode === "tilt") Tilt.begin();
+    clearInterval(R.timer);
+    R.timer = setInterval(tickTimer, 100);
+    tickTimer();
+  }
+
+  function tickTimer() {
+    if (!R.playing || R.paused) return;
+    const left = Math.max(0, R.endAt - performance.now());
+    const sec = Math.ceil(left / 1000);
+    if (sec !== R.lastShownSec) {
+      R.lastShownSec = sec;
+      const el = $("#hud-timer");
+      el.textContent = String(sec);
+      el.classList.toggle("low", sec <= 5);
+      el.setAttribute("aria-label", sec + " segundos restantes");
+      if (sec <= 5 && sec > 0) Sound.clock();
+    }
+    if (left <= 0) timeUp();
+  }
+
+  function nextWord() {
+    R.item = Deck.next();
+    if (!R.item) return;
+    $("#play-emoji").textContent = R.item.emoji;
+    $("#play-word").textContent = R.item.name;
+    const card = $(".play-card");
+    card.classList.remove("new-word");
+    void card.offsetWidth;
+    card.classList.add("new-word");
+    fitText($("#play-word"), $("#play-box"));
+  }
+
+  function updateScore() {
+    $("#hud-score").textContent = "✔ " + R.correct.length;
+    $("#hud-score").setAttribute("aria-label", R.correct.length + " acertos");
+  }
+
+  function answer(kind) {
+    if (!R.playing || R.paused || R.locked || !R.item) return;
+    R.locked = true;
+    if (kind === "correct") {
+      R.correct.push(R.item);
+      Sound.correct();
+      vibrate(80);
+      flash("correct", "✔ Acertou!");
+    } else {
+      R.passed.push(R.item);
+      Sound.pass();
+      vibrate([30, 40, 30]);
+      flash("pass", "↷ Passou");
+    }
+    updateScore();
+    setTimeout(() => {
+      if (!R.playing) return; // tempo acabou durante o flash: não apagar o "Tempo!"
+      hideFlash();
+      R.locked = false;
+      nextWord();
+    }, 800);
+  }
+
+  function flash(kind, text) {
+    const f = $("#flash");
+    f.className = "flash show " + kind;
+    $("#flash-text").textContent = text;
+  }
+  function hideFlash() { $("#flash").className = "flash"; }
+
+  function timeUp() {
+    if (!R.playing) return;
+    stopRound(false);
+    Sound.buzzer();
+    vibrate([200, 80, 200]);
+    flash("timeup", "⏰ Tempo!");
+    setTimeout(() => { hideFlash(); showResults(); }, 1300);
+  }
+
+  function stopRound(silent) {
+    R.playing = false;
+    R.paused = false;
+    clearInterval(R.timer);
+    clearTimeout(R.cdTimer);
+    Tilt.end();
+    if (silent) hideFlash();
+  }
+
+  function pauseRound() {
+    if (!R.playing || R.paused) return;
+    R.paused = true;
+    R.remainingMs = Math.max(0, R.endAt - performance.now());
+    Tilt.end();
+  }
+  function resumeRound() {
+    if (!R.playing || !R.paused) return;
+    R.paused = false;
+    R.endAt = performance.now() + R.remainingMs;
+    if (sensorMode === "tilt") { Tilt.active = true; Tilt.armed = false; Tilt.neutralSince = 0; }
+    tickTimer();
+  }
+
+  function showResults() {
+    unlockOrientation();
+    show("results");
+    const n = R.correct.length;
+    $("#res-score").textContent = String(n);
+    $("#res-score-label").textContent = n === 1 ? "acerto" : "acertos";
+    const msg = n === 0 ? "Quase! Bora tentar de novo? 💪"
+      : n < 4 ? "Muito bem! 👏"
+      : n < 8 ? "Mandou bem demais! 🔥"
+      : "Você é um CRAQUE! 🏆";
+    $("#res-msg").textContent = msg;
+    fillList($("#res-ok"), R.correct, "Nenhum ainda");
+    fillList($("#res-skip"), R.passed, "Nenhum");
+    $("#res-ok-count").textContent = String(R.correct.length);
+    $("#res-skip-count").textContent = String(R.passed.length);
+    if (n > 0) { Sound.fanfare(); confetti(); }
+  }
+
+  function fillList(ul, items, emptyText) {
+    ul.textContent = "";
+    if (!items.length) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = emptyText;
+      ul.appendChild(li);
+      return;
+    }
+    for (const it of items) {
+      const li = document.createElement("li");
+      li.textContent = it.emoji + " " + it.name;
+      ul.appendChild(li);
+    }
+  }
+
+  function bindPlay() {
+    Tilt.onTilt = (kind) => answer(kind);
+
+    $("#play-area").addEventListener("pointerdown", (e) => {
+      const zone = e.target.closest(".tap-zone");
+      if (!zone) return;
+      e.preventDefault();
+      answer(zone.dataset.zone);
+    });
+    $("#btn-sr-pass").addEventListener("click", () => answer("pass"));
+    $("#btn-sr-correct").addEventListener("click", () => answer("correct"));
+
+    document.addEventListener("keydown", (e) => {
+      if (current !== "play") return;
+      if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); answer("correct"); }
+      else if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); answer("pass"); }
+      else if (e.key === "Escape") openExit();
+    });
+
+    $("#btn-exit").addEventListener("click", openExit);
+    $("#btn-exit-continue").addEventListener("click", () => {
+      $("#exit-overlay").hidden = true;
+      resumeRound();
+    });
+    $("#btn-exit-confirm").addEventListener("click", () => {
+      $("#exit-overlay").hidden = true;
+      stopRound(true);
+      showResults();
+    });
+
+    $("#btn-rotate-skip").addEventListener("click", () => {
+      $("#rotate-overlay").hidden = true;
+      runCountdown();
+    });
+
+    $("#btn-res-home").addEventListener("click", goHome);
+    $("#btn-res-again").addEventListener("click", () => { userKick(); startRoundFlow(false); });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && current === "play" && R.playing && !R.paused) {
+        pauseRound();
+        $("#exit-overlay").hidden = false;
+      }
+    });
+  }
+
+  function openExit() {
+    if (current !== "play" || !R.playing) return;
+    pauseRound();
+    $("#exit-overlay").hidden = false;
+    $("#btn-exit-continue").focus();
+  }
+
+  /* ================== DEBUG (?debug=1) ================== */
+  let simAngle = 0;
+  let simTimer = 0;
+  function updateDebug() {
+    const a = Tilt.angle == null ? "—" : Tilt.angle.toFixed(1) + "°";
+    $("#debug-read").textContent =
+      `θ ${a} | base ${Tilt.baseline.toFixed(1)}° | ${Tilt.active ? (Tilt.armed ? "ARMADO" : "aguardando neutro") : "inativo"}` +
+      ` | sens ${sensorMode || "?"}${Tilt.simOverride ? " (sim)" : ""} | tela ${screenAngle()}° ${isPortrait() ? "retrato" : "paisagem"}`;
+  }
+  function setupDebug() {
+    if (!DEBUG) return;
+    const panel = $("#debug");
+    panel.hidden = false;
+    const startSim = () => {
+      if (!Tilt.simOverride) {
+        Tilt.simOverride = true;
+        if (!sensorMode || sensorMode === "touch") sensorMode = "tilt";
+        if (current === "play" && R.playing && !Tilt.active) { Tilt.active = true; Tilt.baseline = 0; }
+      }
+      if (!simTimer) simTimer = setInterval(() => Tilt.feed(simAngle), 50); // simula fluxo do sensor
+    };
+    const gesture = (deg) => {
+      simAngle = Tilt.baseline + deg;
+      setTimeout(() => { simAngle = Tilt.baseline; }, 350);
+    };
+    panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+    panel.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-sim]");
+      if (!b) return;
+      e.stopPropagation();
+      userKick();
+      const s = b.dataset.sim;
+      if (s === "end") {
+        if (current === "play" && R.playing) { R.endAt = performance.now(); R.paused = false; tickTimer(); }
+        return;
+      }
+      startSim();
+      if (s === "down") simAngle = Tilt.baseline - 60;
+      else if (s === "up") simAngle = Tilt.baseline + 60;
+      else if (s === "neutral") simAngle = Tilt.baseline;
+      else if (s === "gesture-down") gesture(-60);
+      else if (s === "gesture-up") gesture(60);
+    });
+    setInterval(updateDebug, 250);
+    updateDebug();
+  }
+
+  /* ================== Service worker ================== */
+  function registerSW() {
+    if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => { /* offline indisponível */ });
+    });
+  }
+
+  /* ================== Início ================== */
+  function init() {
+    renderCats();
+    bindHome();
+    bindSpin();
+    bindSensors();
+    bindPlay();
+    setupDebug();
+    syncHome();
+    show("home");
+    registerSW();
+    document.addEventListener("pointerdown", () => Sound.unlock(), { once: true, capture: true });
+  }
+
+  init();
+})();
