@@ -496,7 +496,8 @@
    * Criar automaticamente (Wikidata)
    * ================================================================= */
   const ENDPOINT = "https://query.wikidata.org/sparql";
-  const TIMEOUT_MS = 25000;
+  const TIMEOUT_MS = 30000;      // por tentativa
+  const RETRY_DELAY_MS = 1500;   // espera antes da única nova tentativa automática
   const MAX_RESULTS = 80;
   const NOW_Y = new Date().getFullYear();
   const YEARS = [];
@@ -665,42 +666,56 @@
     }
     auto.status = "loading";
     auto.offline = false;
+    auto.retrying = false;
     renderAutoResults();
     const myReq = ++reqSeq;
-    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-    auto.ctrl = ctrl;
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; if (ctrl) ctrl.abort(); }, TIMEOUT_MS);
-    try {
-      const url = `${ENDPOINT}?format=json&query=${encodeURIComponent(buildQuery(p, auto.year))}`;
-      const res = await fetch(url, {
-        headers: { Accept: "application/sparql-results+json" },
-        signal: ctrl ? ctrl.signal : undefined,
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-      });
-      if (!res.ok) { const err = new Error("http"); err.status = res.status; throw err; }
-      const text = await res.text();
-      if (text.length > 5000000) throw new Error("grande");
-      const items = parseResults(JSON.parse(text));
-      if (myReq !== reqSeq) return;
-      if (timedOut) throw new Error("timeout");
-      cacheSet(key, items);
-      setResults(items);
-    } catch (e) {
-      if (myReq !== reqSeq) return; // busca cancelada ou substituída
-      auto.status = "error";
-      auto.offline = false;
-      if (timedOut) auto.error = "A Wikidata demorou demais para responder. Tente de novo daqui a pouco.";
-      else if (e && e.status === 429) auto.error = "Foram muitas buscas seguidas! Espere um minutinho e tente de novo.";
-      else if (e && e.status >= 500) auto.error = "A Wikidata está ocupada agora. Tente de novo daqui a pouco.";
-      else if (e && e.status) auto.error = `A Wikidata não respondeu direito (erro ${e.status}). Tente de novo.`;
-      else if (e instanceof SyntaxError || (e && e.message === "grande")) auto.error = "A resposta veio estranha. Tente de novo daqui a pouco.";
-      else { auto.error = OFFLINE_MSG; auto.offline = true; }
+    const url = `${ENDPOINT}?format=json&query=${encodeURIComponent(buildQuery(p, auto.year))}`;
+    for (let attempt = 1; ; attempt++) {
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      auto.ctrl = ctrl;
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; if (ctrl) ctrl.abort(); }, TIMEOUT_MS);
+      try {
+        const res = await fetch(url, {
+          headers: { Accept: "application/sparql-results+json" },
+          signal: ctrl ? ctrl.signal : undefined,
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+        });
+        if (!res.ok) { const err = new Error("http"); err.status = res.status; throw err; }
+        const text = await res.text();
+        if (text.length > 5000000) throw new Error("grande");
+        const items = parseResults(JSON.parse(text));
+        if (myReq !== reqSeq) return;
+        if (timedOut) throw new Error("timeout");
+        cacheSet(key, items);
+        setResults(items);
+        return;
+      } catch (e) {
+        if (myReq !== reqSeq) return; // busca cancelada ou substituída
+        // Uma única nova tentativa para falhas passageiras (502/503/504 ou timeout); nunca para 429 nem offline.
+        const transient = timedOut || (e && (e.status === 502 || e.status === 503 || e.status === 504));
+        if (!(attempt === 1 && transient && navigator.onLine !== false)) {
+          auto.status = "error";
+          auto.offline = false;
+          if (timedOut) auto.error = "A Wikidata demorou demais para responder. Tente de novo daqui a pouco.";
+          else if (e && e.status === 429) auto.error = "Foram muitas buscas seguidas! Espere um minutinho e tente de novo.";
+          else if (e && e.status >= 500) auto.error = "A Wikidata está ocupada agora. Tente de novo daqui a pouco.";
+          else if (e && e.status) auto.error = `A Wikidata não respondeu direito (erro ${e.status}). Tente de novo.`;
+          else if (e instanceof SyntaxError || (e && e.message === "grande")) auto.error = "A resposta veio estranha. Tente de novo daqui a pouco.";
+          else { auto.error = OFFLINE_MSG; auto.offline = true; }
+          renderAutoResults();
+          return;
+        }
+      } finally {
+        clearTimeout(timer);
+        if (auto.ctrl === ctrl) auto.ctrl = null;
+      }
+      // Mantém a tela de carregamento, avisa e espera um pouco antes da segunda (e última) tentativa.
+      auto.retrying = true;
       renderAutoResults();
-    } finally {
-      clearTimeout(timer);
-      if (auto.ctrl === ctrl) auto.ctrl = null;
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
+      if (myReq !== reqSeq) return; // cancelada durante a espera
     }
   }
 
@@ -761,7 +776,7 @@
     if (auto.status === "loading") {
       wrap.append(h("div", { class: "card ed-card ed-loading", role: "status", "aria-live": "polite" },
         h("span", { class: "ed-spinner", "aria-hidden": "true" }),
-        h("span", { text: "Buscando…" })));
+        h("span", { text: auto.retrying ? "Tentando de novo…" : "Buscando…" })));
       return;
     }
     if (auto.status === "error") {
