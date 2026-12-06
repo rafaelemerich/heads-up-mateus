@@ -321,6 +321,7 @@
     document.body.className = "on-" + name;
     current = name;
     if (name === "home") window.scrollTo(0, 0);
+    if (name === "home" && swReloadPending) reloadForUpdate();
   }
 
   /* ================== Utilidades de UI ================== */
@@ -965,8 +966,25 @@
   }
 
   /* ================== Service worker ================== */
+  // Quando uma versão nova do service worker assume, recarrega a página para usar os arquivos novos.
+  // Só recarrega na tela inicial (nunca no meio de uma rodada ou do editor) e uma única vez.
+  let swReloadPending = false;
+  let swRefreshing = false;
+  function reloadForUpdate() {
+    if (swRefreshing) return;
+    swRefreshing = true;
+    swReloadPending = false;
+    location.reload();
+  }
   function registerSW() {
     if (!("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+    // Na primeira instalação não há o que atualizar: a página já veio da rede.
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || swRefreshing) return;
+      if (current === "home") reloadForUpdate();
+      else swReloadPending = true; // recarrega ao voltar para o início
+    });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./sw.js").catch(() => { /* offline indisponível */ });
     });

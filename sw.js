@@ -1,5 +1,5 @@
 /* Service worker simples: guarda os arquivos do jogo para funcionar offline. */
-const CACHE = "adivinha-testa-v4";
+const CACHE = "adivinha-testa-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -27,8 +27,11 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", (event) => {
+  // cache: "reload" pula o cache HTTP do navegador: a versão nova nunca guarda arquivos antigos.
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" }))))
+      .then(() => self.skipWaiting())
   );
 });
 

@@ -16,9 +16,11 @@
     if (typeof value !== "string" && typeof value !== "number") return "";
     let s = String(value);
     if (s.length > 4000) s = s.slice(0, 4000);
+    // S\u00f3 tira o que parece tag HTML de verdade (<b>, </b>, <img ...>, <!-- -->).
+    // "<" e ">" soltos ficam ("Eu <3 vov\u00f3"): tudo \u00e9 mostrado com textContent, ent\u00e3o n\u00e3o executa.
     s = s
-      .replace(/<[^>]*>/g, " ")                       // tags HTML
-      .replace(/[<>]/g, "")                           // sobras de < >
+      .replace(/<\/?[A-Za-z][^<>]*>/g, " ")           // <tag ...> e </tag>
+      .replace(/<![^<>]*>/g, " ")                     // <!-- coment\u00e1rio --> / <!doctype>
       .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ") // controles
       .replace(/\s+/g, " ")
       .trim();

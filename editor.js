@@ -499,6 +499,7 @@
   const TIMEOUT_MS = 30000;      // por tentativa
   const RETRY_DELAY_MS = 1500;   // espera antes da única nova tentativa automática
   const MAX_RESULTS = 80;
+  const FETCH_LIMIT = 120;       // busca um pouco mais: os itens adultos são tirados no aparelho
   const NOW_Y = new Date().getFullYear();
   const YEARS = [];
   for (let y = NOW_Y + 1; y >= 1950; y--) YEARS.push(y);
@@ -509,19 +510,125 @@
   const yearFilter = (v, y) =>
     `FILTER(${v} >= "${y}-01-01T00:00:00Z"^^xsd:dateTime && ${v} < "${y + 1}-01-01T00:00:00Z"^^xsd:dateTime)`;
 
-  /* loose = corte de sitelinks da consulta ("Mais títulos"); famous = corte para "Só os mais famosos". */
+  /* Filmes/animações: o item precisa ter alguma data (P577) no ano escolhido, mas o ano que vale é o da
+   * PRIMEIRA estreia (MIN de todas as datas), para relançamentos (ex.: Os Goonies em 2015) não entrarem. */
+  const releasedIn = (cls) => (y) =>
+    `?x wdt:P31 ${cls} ; wdt:P577 ?d0 ; wikibase:sitelinks ?s . ${yearFilter("?d0", y)} ?x wdt:P577 ?d .`;
+  const firstInYear = (y) =>
+    `HAVING(?first >= "${y}-01-01T00:00:00Z"^^xsd:dateTime && ?first < "${y + 1}-01-01T00:00:00Z"^^xsd:dateTime)`;
+
+  /* ---------- Filtro infantil ----------
+   * ADULT: classificações/gêneros adultos → o item nunca aparece.
+   * MAYBE: "talvez" → não aparece em "Só os mais famosos" e vem desmarcado em "Mais títulos".
+   * QIDs conferidos na Wikidata (dez/2026). */
+  const ADULT_RATINGS = [
+    // MPA (P1657): R, NC-17, X
+    ["P1657", "Q18665344"], ["P1657", "Q18665349"], ["P1657", "Q47274658"],
+    // ClassInd (P3216): 16 e 18 anos
+    ["P3216", "Q26678735"], ["P3216", "Q26678736"],
+    // FSK (P1981): 16 e 18
+    ["P1981", "Q20644797"], ["P1981", "Q20644798"],
+    // BBFC (P2629): 18, R18, X
+    ["P2629", "Q4557532"], ["P2629", "Q7274429"], ["P2629", "Q47542339"],
+    // Austrália (P3156): R 18+, X 18+, RC (recusado)
+    ["P3156", "Q26708079"], ["P3156", "Q26708080"], ["P3156", "Q26708081"],
+    // Gênero (P136): pornográfico, erótico, thriller erótico, pink film, hentai, sexploitation, softcore,
+    // série animada adulta, animação adulta, comédia "picante"
+    ["P136", "Q185529"], ["P136", "Q599558"], ["P136", "Q2439025"], ["P136", "Q1194365"],
+    ["P136", "Q172067"], ["P136", "Q2292320"], ["P136", "Q2000136"], ["P136", "Q138600175"],
+    ["P136", "Q3249257"], ["P136", "Q135309453"],
+  ];
+  const MAYBE_RATINGS = [
+    ["P2629", "Q4550895"],                          // BBFC 15
+    ["P3156", "Q26708078"], ["P3156", "Q98555619"], // Austrália MA 15+, M15+
+    ["P1657", "Q29841070"],                         // MPA "M" (antigo, para adultos)
+    ["P136", "Q909586"],                            // gênero splatter
+  ];
+  const valuesPairs = (list) => list.map(([p, q]) => `(wdt:${p} wd:${q})`).join(" ");
+  /* Calculado só para os itens já escolhidos (rápido). Filtrar dentro da subconsulta deixava a busca lenta demais. */
+  const RATING_FLAGS =
+    `  BIND(EXISTS { VALUES (?ap ?av) { ${valuesPairs(ADULT_RATINGS)} } ?x ?ap ?av . } AS ?ad)\n` +
+    `  BIND(EXISTS { VALUES (?mp ?mv) { ${valuesPairs(MAYBE_RATINGS)} } ?x ?mp ?mv . } AS ?mb)\n`;
+
+  /* Lista de bloqueio (nome sem acento/minúsculas; vale título em português ou original).
+   * "=nome" = título exatamente igual; sem "=" = o título contém essas palavras. */
+  const BLOCK_NAMES = [
+    // Filmes
+    "fifty shades", "cinquenta tons", "50 tons", "wolf of wall street", "lobo de wall street",
+    "fight club", "clube da luta", "american history x", "a outra historia americana",
+    "eyes wide shut", "olhos bem fechados", "american pie", "nymphomaniac", "ninfomaniaca",
+    "la vie d adele", "vida de adele", "blue is the warmest", "azul e a cor mais quente",
+    "spring breakers", "cruel intentions", "segundas intencoes", "=8mm", "8 milimetros",
+    "kick ass", "the purge", "uma noite de crime", "=ted", "=ted 2", "deadpool",
+    "basic instinct", "instinto selvagem", "showgirls", "emmanuelle", "caligula",
+    "sausage party", "festa da salsicha", "the human centipede", "a centopeia humana",
+    "a serbian film", "=irreversible", "=9 songs", "deuce bigalow", "gigolo por acidente", "=don jon",
+    "under the skin", "sob a pele", "the hangover", "se beber nao case", "magic mike",
+    // Desenhos
+    "south park", "family guy", "uma familia da pesada", "rick and morty", "rick e morty",
+    "happy tree friends", "bojack", "beavis", "american dad", "ren stimpy", "ren e stimpy",
+    "ren and stimpy", "big mouth", "the cleveland show", "o show de cleveland", "robot chicken",
+    "drawn together", "brickleberry", "paradise pd", "f is for family", "hazbin hotel",
+    "helluva boss", "superjail", "aqua teen", "squidbillies", "mr pickles", "ugly americans",
+    "moral orel", "metalocalypse", "the boondocks", "=archer", "duckman", "celebrity deathmatch",
+    "love death robots", "amor morte e robos", "allen gregory", "kid notorious",
+  ];
+  /* "Talvez": sem classificação na Wikidata, mas pensados para adolescentes/adultos. Vêm desmarcados. */
+  const MAYBE_NAMES = [
+    "arcane", "father of the pride", "king of the hill", "o rei do pedaco", "=daria", "disenchantment",
+    "desencanto", "invincible", "invencivel", "harley quinn", "castlevania", "the critic", "mission hill",
+    "only lovers left alive", "amantes eternos", "todo mundo em panico", "scary movie",
+  ];
+  /* Pessoas que a Wikidata põe por engano como "cantor brasileiro". */
+  const BLOCK_QIDS = new Set([
+    "Q560955",   // Ronald Biggs (ladrão inglês)
+    "Q16211162", // Melanie Martinez (cantora americana)
+  ]);
+  const BLOCK_NAMES_PEOPLE = ["=ronald biggs", "=ronnie biggs", "=melanie martinez"];
+
+  function normKey(s) {
+    let t = String(s || "");
+    try { t = t.normalize("NFD").replace(/[̀-ͯ]/g, ""); } catch (e) { /* ignorado */ }
+    return t.toLowerCase().replace(/&/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  }
+  function nameMatcher(list) {
+    const exact = new Set();
+    const parts = [];
+    for (const b of list) {
+      if (b[0] === "=") exact.add(normKey(b.slice(1)));
+      else parts.push(" " + normKey(b) + " ");
+    }
+    /** Algum dos nomes (PT, original…) bate com a lista? */
+    return (names) => {
+      for (const n of names) {
+        const k = normKey(n);
+        if (!k) continue;
+        if (exact.has(k)) return true;
+        const padded = " " + k + " ";
+        if (parts.some((p) => padded.includes(p))) return true;
+      }
+      return false;
+    };
+  }
+  const blockedName = nameMatcher(BLOCK_NAMES.concat(BLOCK_NAMES_PEOPLE));
+  const maybeName = nameMatcher(MAYBE_NAMES);
+
+  /* loose = corte de sitelinks da consulta ("Mais títulos"); famous = corte para "Só os mais famosos".
+   * rated = o preset é de obras (filme/desenho): calcula as classificações indicativas. */
   const PRESETS = [
     {
       key: "filmes", emoji: "🎬", title: "Filmes de um ano", desc: "Os filmes mais conhecidos do ano",
       colors: ["#8e24aa", "#29b6f6"], years: YEARS, def: 2015, catEmoji: "🎬", loose: 25, famous: 55,
+      rated: true, firstRelease: true,
       name: (y) => `Filmes de ${y}`,
-      where: (y) => `?x wdt:P31 wd:Q11424 ; wdt:P577 ?d ; wikibase:sitelinks ?s . ${yearFilter("?d", y)}`,
+      where: releasedIn("wd:Q11424"),
     },
     {
       key: "animacoes", emoji: "🎞️", title: "Animações de um ano", desc: "Filmes de animação do ano",
       colors: ["#ff6b9d", "#ff9a5a"], years: YEARS, def: 2015, catEmoji: "🎞️", loose: 10, famous: 35,
+      rated: true, firstRelease: true,
       name: (y) => `Animações de ${y}`,
-      where: (y) => `?x wdt:P31 wd:Q202866 ; wdt:P577 ?d ; wikibase:sitelinks ?s . ${yearFilter("?d", y)}`,
+      where: releasedIn("wd:Q202866"),
     },
     {
       key: "copa", emoji: "⚽", title: "Jogadores da Copa", desc: "Craques de uma Copa do Mundo",
@@ -534,11 +641,17 @@
       key: "cantores", emoji: "🎤", title: "Cantores brasileiros", desc: "Cantoras e cantores do Brasil",
       colors: ["#fb8c00", "#fdd835"], years: null, catEmoji: "🎤", loose: 15, famous: 40,
       name: () => "Cantores brasileiros",
-      where: () => "?x wdt:P31 wd:Q5 ; wdt:P106 wd:Q177220 ; wdt:P27 wd:Q155 ; wikibase:sitelinks ?s .",
+      // Pessoa + cidadania brasileira + ocupação cantor(a) ou músico(a). Tira jogadores de futebol
+      // (Pelé, Ronaldinho gravaram discos) e quem nasceu fora do Brasil (exceto Portugal: Carmen Miranda).
+      where: () => "?x wdt:P31 wd:Q5 ; wdt:P27 wd:Q155 ; wdt:P106 ?oc ; wikibase:sitelinks ?s . " +
+        "VALUES ?oc { wd:Q177220 wd:Q639669 } " +
+        "FILTER NOT EXISTS { ?x wdt:P106 wd:Q937857 . } " +
+        "FILTER NOT EXISTS { ?x wdt:P19/wdt:P17 ?bc . FILTER(?bc != wd:Q155 && ?bc != wd:Q45) }",
     },
     {
       key: "desenhos", emoji: "📺", title: "Desenhos animados", desc: "Séries de desenho da TV",
       colors: ["#5e35b1", "#00e5ff"], years: null, catEmoji: "📺", loose: 30, famous: 70,
+      rated: true,
       name: () => "Desenhos animados",
       where: () => "?x wdt:P31 wd:Q117467246 ; wikibase:sitelinks ?s .",
     },
@@ -546,11 +659,16 @@
   const presetBy = (key) => PRESETS.find((p) => p.key === key) || PRESETS[0];
 
   function buildQuery(p, y) {
-    return "SELECT ?x ?xLabel ?ptLabel ?sl WHERE {\n" +
-      `  { SELECT ?x (MAX(?s) AS ?sl) WHERE { ${p.where(y)} FILTER(?s >= ${p.loose}) }\n` +
-      `    GROUP BY ?x ORDER BY DESC(?sl) LIMIT ${MAX_RESULTS} }\n` +
-      '  OPTIONAL { ?x rdfs:label ?ptLabel . FILTER(LANG(?ptLabel) = "pt-br") }\n' +
-      '  SERVICE wikibase:label { bd:serviceParam wikibase:language "pt,en,mul". }\n' +
+    const first = p.firstRelease ? " (MIN(?d) AS ?first)" : "";
+    const having = p.firstRelease ? " " + firstInYear(y) : "";
+    return "SELECT ?x ?xLabel ?ptbr ?pt ?en ?sl ?ad ?mb WHERE {\n" +
+      `  { SELECT ?x (MAX(?s) AS ?sl)${first} WHERE { ${p.where(y)} FILTER(?s >= ${p.loose}) }\n` +
+      `    GROUP BY ?x${having} ORDER BY DESC(?sl) LIMIT ${FETCH_LIMIT} }\n` +
+      (p.rated ? RATING_FLAGS : "") +
+      '  OPTIONAL { ?x rdfs:label ?ptbr . FILTER(LANG(?ptbr) = "pt-br") }\n' +
+      '  OPTIONAL { ?x rdfs:label ?pt . FILTER(LANG(?pt) = "pt") }\n' +
+      '  OPTIONAL { ?x rdfs:label ?en . FILTER(LANG(?en) = "en") }\n' +
+      '  SERVICE wikibase:label { bd:serviceParam wikibase:language "pt-br,pt,en,mul". }\n' +
       "} ORDER BY DESC(?sl)";
   }
 
@@ -560,38 +678,47 @@
   }
   const lowerKey = (s) => { try { return s.toLocaleLowerCase("pt-BR"); } catch (e) { return s.toLowerCase(); } };
 
-  /** Converte a resposta SPARQL em [{qid, name, sl}], sem duplicatas e sem títulos ilegíveis. */
+  const strVal = (b) => (b && typeof b.value === "string" ? b.value : "");
+  const boolVal = (b) => !!b && (b.value === "true" || b.value === "1");
+
+  /** Converte a resposta SPARQL em [{qid, name, sl, risk}], sem duplicatas, sem títulos ilegíveis
+   * e sem itens adultos. risk: "" (ok) ou "maybe" (vem desmarcado e fica fora de "Só os mais famosos"). */
   function parseResults(json) {
     const rows = json && json.results && Array.isArray(json.results.bindings) ? json.results.bindings : [];
     const byId = new Map();
     for (const r of rows) {
-      const uri = r && r.x && typeof r.x.value === "string" ? r.x.value : "";
-      const m = /(Q\d+)$/.exec(uri);
+      const m = /(Q\d+)$/.exec(strVal(r && r.x));
       if (!m) continue;
       const qid = m[1];
-      const sl = parseInt(r.sl && r.sl.value, 10) || 0;
-      const ptbr = r.ptLabel && typeof r.ptLabel.value === "string" ? r.ptLabel.value : "";
-      const lab = r.xLabel && typeof r.xLabel.value === "string" ? r.xLabel.value : "";
+      const cur = {
+        sl: parseInt(strVal(r.sl), 10) || 0,
+        ptbr: strVal(r.ptbr), pt: strVal(r.pt), en: strVal(r.en), lab: strVal(r.xLabel),
+        ad: boolVal(r.ad), mb: boolVal(r.mb),
+      };
       const prev = byId.get(qid);
-      if (!prev) byId.set(qid, { qid, sl, ptbr, lab });
-      else {
-        prev.sl = Math.max(prev.sl, sl);
-        if (!prev.ptbr && ptbr) prev.ptbr = ptbr;
-        if (!prev.lab && lab) prev.lab = lab;
-      }
+      if (!prev) { byId.set(qid, Object.assign({ qid }, cur)); continue; }
+      // Linha repetida do mesmo item: junta (o primeiro rótulo de cada idioma vale; risco soma).
+      prev.sl = Math.max(prev.sl, cur.sl);
+      for (const f of ["ptbr", "pt", "en", "lab"]) if (!prev[f] && cur[f]) prev[f] = cur[f];
+      prev.ad = prev.ad || cur.ad;
+      prev.mb = prev.mb || cur.mb;
     }
+    const legible = (s) => (s && !/^Q\d+$/i.test(s) ? s : "");
     const out = [];
     const seen = new Set();
     const sorted = Array.from(byId.values()).sort((a, b) => b.sl - a.sl);
     for (const it of sorted) {
-      let name = tidyTitle(it.ptbr);
-      if (!name || /^Q\d+$/i.test(name)) name = tidyTitle(it.lab);
-      if (!name || /^Q\d+$/i.test(name)) continue;   // sem rótulo legível
+      // Nome da carta: português do Brasil > português > o que o serviço de rótulos achar.
+      const name = legible(tidyTitle(it.ptbr)) || legible(tidyTitle(it.pt)) || legible(tidyTitle(it.lab));
+      if (!name) continue;                           // sem rótulo legível
+      // Filtro infantil: classificação/gênero adulto ou lista de bloqueio (qualquer um dos nomes).
+      const names = [name, it.ptbr, it.pt, it.en, it.lab];
+      if (it.ad || BLOCK_QIDS.has(it.qid) || blockedName(names)) continue;
       if (name.length > L.word) continue;            // título comprido demais para uma carta
       const k = lowerKey(name);
       if (seen.has(k)) continue;
       seen.add(k);
-      out.push({ qid: it.qid, name, sl: it.sl });
+      out.push({ qid: it.qid, name, sl: it.sl, risk: it.mb || maybeName(names) ? "maybe" : "" });
       if (out.length >= MAX_RESULTS) break;
     }
     return out;
@@ -604,18 +731,35 @@
   };
   let reqSeq = 0;
   const memCache = new Map();
+  /* Cache da sessão. O prefixo muda quando o formato/filtro dos itens muda (v2: filtro infantil + risco),
+   * e as listas antigas (sem filtro) são apagadas para não reaparecerem. */
+  const CACHE_PREFIX = "hu-wd2-";
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith("hu-wd") && !k.startsWith(CACHE_PREFIX)) sessionStorage.removeItem(k);
+    }
+  } catch (e) { /* ignorado */ }
   const cacheKey = () => `${auto.preset}:${presetBy(auto.preset).years ? auto.year : 0}`;
   function cacheGet(key) {
     if (memCache.has(key)) return memCache.get(key);
     try {
-      const v = JSON.parse(sessionStorage.getItem("hu-wd-" + key) || "null");
-      if (Array.isArray(v)) { memCache.set(key, v); return v; }
+      const v = JSON.parse(sessionStorage.getItem(CACHE_PREFIX + key) || "null");
+      if (Array.isArray(v)) {
+        // Revalida (dado vindo do armazenamento): só texto limpo e nada da lista de bloqueio.
+        const items = v.filter((x) => x && typeof x.name === "string" && /^Q\d+$/.test(String(x.qid)))
+          .map((x) => ({ qid: x.qid, name: S.cleanText(x.name, L.word), sl: Number(x.sl) || 0, risk: x.risk === "maybe" || maybeName([x.name]) ? "maybe" : "" }))
+          .filter((x) => x.name && !BLOCK_QIDS.has(x.qid) && !blockedName([x.name]))
+          .slice(0, MAX_RESULTS);
+        memCache.set(key, items);
+        return items;
+      }
     } catch (e) { /* ignorado */ }
     return null;
   }
   function cacheSet(key, items) {
     memCache.set(key, items);
-    try { sessionStorage.setItem("hu-wd-" + key, JSON.stringify(items)); } catch (e) { /* ignorado */ }
+    try { sessionStorage.setItem(CACHE_PREFIX + key, JSON.stringify(items)); } catch (e) { /* ignorado */ }
   }
 
   function openAuto(key) {
@@ -646,7 +790,8 @@
 
   function setResults(items) {
     const p = presetBy(auto.preset);
-    auto.items = items.map((x) => ({ qid: x.qid, name: x.name, sl: x.sl, checked: true }));
+    // Itens "talvez" nunca vêm marcados.
+    auto.items = items.map((x) => ({ qid: x.qid, name: x.name, sl: x.sl, risk: x.risk || "", checked: x.risk !== "maybe" }));
     auto.status = auto.items.length ? "done" : "empty";
     auto.error = "";
     if (!auto.nameTouched) auto.name = p.name(auto.year);
@@ -721,8 +866,9 @@
 
   /** Itens visíveis conforme a popularidade escolhida (lista já ordenada por sitelinks). */
   function visibleItems() {
-    const all = auto.items;
-    if (auto.popular === "more") return all;
+    if (auto.popular === "more") return auto.items;
+    // "Só os mais famosos" não mostra itens de risco (nem desmarcados).
+    const all = auto.items.filter((x) => !x.risk);
     const p = presetBy(auto.preset);
     const n = all.length;
     const above = all.filter((x) => x.sl >= p.famous).length;
@@ -794,6 +940,11 @@
     if (auto.status !== "done") return;
 
     const vis = visibleItems();
+    if (!vis.length) {
+      wrap.append(h("div", { class: "card ed-card ed-error", role: "status" },
+        h("p", { text: "🤔 Nenhum título famoso passou pelo filtro infantil. Toque em “📚 Mais títulos” para ver o resto." })));
+      return;
+    }
     const count = h("p", { class: "ed-count", "aria-live": "polite" });
     const updateCount = () => {
       const sel = vis.filter((x) => x.checked).length;
@@ -804,8 +955,11 @@
         type: "checkbox", checked: !!it.checked,
         onchange: (e) => { it.checked = e.target.checked; updateCount(); },
       });
-      return h("li", null, h("label", { class: "ed-pick" }, cb, h("span", { text: it.name })));
+      return h("li", it.risk ? { class: "ed-pick-risk" } : null, h("label", { class: "ed-pick" }, cb,
+        h("span", { text: it.name }),
+        it.risk ? h("small", { class: "ed-risk", text: "⚠️ confira" }) : null));
     }));
+    const hasRisk = vis.some((x) => x.risk);
     const setAll = (v) => {
       vis.forEach((x) => { x.checked = v; });
       list.querySelectorAll("input[type=checkbox]").forEach((cb) => { cb.checked = v; });
@@ -839,7 +993,8 @@
 
     wrap.append(h("section", { class: "card ed-card", "aria-labelledby": "ed-prev-title" },
       h("h2", { id: "ed-prev-title", text: "👀 Prévia" }),
-      h("p", { class: "ed-warn", text: "⚠️ Confira a lista: pode ter títulos que não são para crianças — desmarque o que não quiser." }),
+      h("p", { class: "ed-warn", text: "🧒 Títulos para adultos já ficam de fora. Mesmo assim, confira a lista e desmarque o que não quiser." +
+        (hasRisk ? " Os marcados com ⚠️ podem não ser para crianças e vêm desmarcados." : "") }),
       h("div", { class: "ed-toolbar" },
         h("button", { type: "button", class: "ed-chip-btn light", onclick: () => setAll(true) }, "☑️ Marcar todos"),
         h("button", { type: "button", class: "ed-chip-btn light", onclick: () => setAll(false) }, "⬜ Desmarcar todos")),

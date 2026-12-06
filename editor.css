@@ -204,6 +204,7 @@ body #screen-editor.screen {
 }
 .ed-pick input { flex: 0 0 auto; width: 26px; height: 26px; accent-color: #7c4dff; margin: 0; }
 .ed-pick span { overflow-wrap: anywhere; }
+.ed-pick .ed-risk { margin-left: auto; flex: 0 0 auto; font-size: .78em; font-weight: 700; color: #b26a00; white-space: nowrap; }
 .ed-pick:has(input:not(:checked)) { opacity: .55; text-decoration: line-through; }
 
 /* Diálogo */
