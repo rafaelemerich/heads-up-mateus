@@ -1,11 +1,14 @@
 /* Service worker simples: guarda os arquivos do jogo para funcionar offline. */
-const CACHE = "adivinha-testa-v3";
+const CACHE = "adivinha-testa-v4";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
+  "./editor.css",
   "./app.js",
   "./data.js",
+  "./store.js",
+  "./editor.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
@@ -39,6 +42,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  // Só arquivos do próprio jogo. Outras origens (ex.: query.wikidata.org) passam direto, sem cache.
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
 
   event.respondWith(

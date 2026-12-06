@@ -2,7 +2,18 @@
 (function () {
   "use strict";
 
-  const DATA = window.HEADSUP_DATA || [];
+  const DEFAULT_DATA = window.HEADSUP_DATA || [];
+  /** Todas as categorias = padrão do jogo + "Minhas cartas" (store.js). Se store.js falhar, só as padrão. */
+  function allCats() {
+    try {
+      if (window.HeadsUpStore) {
+        const all = window.HeadsUpStore.getAllCategories();
+        if (Array.isArray(all) && all.length) return all;
+      }
+    } catch (e) { /* ignorado: volta para as categorias padrão */ }
+    return DEFAULT_DATA;
+  }
+  const allCatIds = () => allCats().map((c) => c.id);
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
   const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
@@ -36,23 +47,29 @@
   /* ================== Configurações ================== */
   const DUR_MIN = 15, DUR_MAX = 300, DUR_STEP = 15;
   const settings = Object.assign(
-    { cats: DATA.map((c) => c.id), mode: "spin", duration: 60, sound: true, vibrate: true },
+    { cats: allCatIds(), mode: "spin", duration: 60, sound: true, vibrate: true },
     store.get("hu-settings", {})
   );
-  settings.cats = (settings.cats || []).filter((id) => DATA.some((c) => c.id === id));
-  if (!settings.cats.length) settings.cats = DATA.map((c) => c.id);
+  if (!Array.isArray(settings.cats)) settings.cats = [];
+  pruneCats();
+  if (!settings.cats.length) settings.cats = allCatIds();
   if (settings.mode !== "spin" && settings.mode !== "round") settings.mode = "spin";
   settings.duration = clamp(Number(settings.duration) || 60, DUR_MIN, DUR_MAX);
   const saveSettings = () => store.set("hu-settings", settings);
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  /** Tira da seleção ids que não existem mais (ex.: categoria própria apagada). */
+  function pruneCats() {
+    const ids = new Set(allCatIds());
+    settings.cats = settings.cats.filter((id, i, arr) => typeof id === "string" && ids.has(id) && arr.indexOf(id) === i);
+  }
 
   /* ================== Baralho (sem repetição na sessão) ================== */
   const Deck = {
     used: new Set(session.get("hu-used", [])),
     allItems() {
       const out = [];
-      for (const cat of DATA) {
+      for (const cat of allCats()) {
         if (!settings.cats.includes(cat.id)) continue;
         for (const [name, emoji] of cat.items) {
           out.push({ id: cat.id + ":" + name, name, emoji: emoji || cat.emoji, cat });
@@ -374,7 +391,7 @@
   function renderCats() {
     const box = $("#cats");
     box.textContent = "";
-    for (const cat of DATA) {
+    for (const cat of allCats()) {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "chip";
@@ -387,7 +404,7 @@
       em.textContent = cat.emoji;
       // Ícone ilustrado da categoria (img/cat-<id>.webp); se falhar, volta para o emoji.
       let icon = em;
-      if (CAT_ICONS.has(cat.id)) {
+      if (!cat.custom && CAT_ICONS.has(cat.id)) {
         icon = document.createElement("img");
         icon.className = "chip-icon";
         icon.src = "img/cat-" + cat.id + ".webp";
@@ -407,8 +424,15 @@
       const txt = document.createElement("span");
       txt.className = "chip-text";
       txt.append(nm, ct);
+      if (cat.custom) {
+        b.classList.add("chip-custom");
+        const mine = document.createElement("span");
+        mine.className = "chip-mine";
+        mine.textContent = "⭐ minha";
+        txt.append(mine);
+      }
       b.append(icon, txt);
-      b.setAttribute("aria-label", `${cat.name}, ${cat.items.length} itens`);
+      b.setAttribute("aria-label", `${cat.name}, ${cat.items.length} itens${cat.custom ? ", categoria minha" : ""}`);
       b.addEventListener("click", () => {
         const i = settings.cats.indexOf(cat.id);
         if (i >= 0) settings.cats.splice(i, 1); else settings.cats.push(cat.id);
@@ -421,14 +445,18 @@
 
   function syncHome() {
     $$(".chip").forEach((c) => c.setAttribute("aria-pressed", String(settings.cats.includes(c.dataset.id))));
-    const allOn = settings.cats.length === DATA.length;
+    const cats = allCats();
+    const allOn = cats.every((c) => settings.cats.includes(c.id));
     $("#btn-all").setAttribute("aria-pressed", String(allOn));
     $("#btn-all").textContent = allOn ? "✖ Limpar" : "✨ Todas";
 
-    const total = DATA.filter((c) => settings.cats.includes(c.id)).reduce((n, c) => n + c.items.length, 0);
+    const total = cats.filter((c) => settings.cats.includes(c.id)).reduce((n, c) => n + c.items.length, 0);
     const info = $("#sel-info");
     if (!settings.cats.length) {
       info.textContent = "Escolha pelo menos uma categoria 👆";
+      info.classList.add("warn");
+    } else if (!total) {
+      info.textContent = "Essas categorias ainda não têm cartas ✍️";
       info.classList.add("warn");
     } else {
       const n = settings.cats.length;
@@ -449,7 +477,7 @@
 
     const main = $("#btn-main");
     main.textContent = settings.mode === "spin" ? "🎰 GIRAR!" : "⏱️ COMEÇAR RODADA";
-    main.disabled = !settings.cats.length;
+    main.disabled = !settings.cats.length || !total;
   }
 
   function formatDur(s) {
@@ -460,7 +488,8 @@
 
   function bindHome() {
     $("#btn-all").addEventListener("click", () => {
-      settings.cats = settings.cats.length === DATA.length ? [] : DATA.map((c) => c.id);
+      const ids = allCatIds();
+      settings.cats = ids.every((id) => settings.cats.includes(id)) ? [] : ids;
       saveSettings();
       syncHome();
     });
@@ -486,7 +515,7 @@
       vibrate(60);
     });
     $("#btn-main").addEventListener("click", () => {
-      if (!settings.cats.length) return;
+      if (!settings.cats.length || $("#btn-main").disabled) return;
       userKick();
       if (settings.mode === "spin") startSpin();
       else startRoundFlow(true);
@@ -943,8 +972,30 @@
     });
   }
 
+  /* ================== Minhas cartas (integração com store.js / editor.js) ================== */
+  function bindCustomCats() {
+    const S = window.HeadsUpStore;
+    if (!S || typeof S.onChange !== "function") return;
+    S.onChange((ev) => {
+      // Categoria nova (criada/importada) já entra selecionada.
+      if (ev && ev.type === "add" && ev.id && !settings.cats.includes(ev.id)) settings.cats.push(ev.id);
+      pruneCats();
+      saveSettings();
+      renderCats();
+      syncHome();
+    });
+  }
+  // Pequena API para o editor (editor.js). O jogo funciona sem ela.
+  window.HeadsUpGame = {
+    show: (name) => show(name),
+    goHome: () => goHome(),
+    toast: (msg, ms) => toast(msg, ms),
+    current: () => current,
+  };
+
   /* ================== Início ================== */
   function init() {
+    bindCustomCats();
     renderCats();
     bindHome();
     bindSpin();

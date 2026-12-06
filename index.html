@@ -15,6 +15,7 @@
   <link rel="icon" href="icon-512.png" type="image/png" sizes="512x512">
   <link rel="apple-touch-icon" href="icon-180.png" sizes="180x180">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="editor.css">
 </head>
 <body class="on-home">
   <div id="app">
@@ -34,6 +35,10 @@
         </div>
         <div id="cats" class="chips" role="group" aria-label="Escolha as categorias"></div>
         <p id="sel-info" class="sel-info" aria-live="polite"></p>
+        <button type="button" id="btn-editor" class="editor-entry" hidden>
+          <span class="editor-entry-emoji" aria-hidden="true">✏️</span>
+          <span class="editor-entry-text">Minhas cartas<small>crie categorias e mande para a família</small></span>
+        </button>
       </section>
 
       <section class="card" aria-labelledby="mode-title">
@@ -78,6 +83,7 @@
           <li><b>Girar:</b> aperte GIRAR, veja quem saiu e coloque o celular na testa sem olhar! Os outros dão dicas.</li>
           <li><b>Rodada:</b> com o celular deitado na testa (tela virada para os outros), <b>incline para baixo</b> quando acertar ✔ e <b>para cima</b> para passar ↷.</li>
           <li>Sem sensores? Toque no <b>lado direito</b> para acertar e no <b>lado esquerdo</b> para passar.</li>
+          <li><b>Minhas cartas:</b> crie suas categorias (à mão ou automáticas, como filmes de um ano) e mande para a família por link ou arquivo.</li>
         </ul>
       </details>
 
@@ -85,6 +91,15 @@
         <button type="button" id="btn-main" class="big-btn">🎰 GIRAR!</button>
       </div>
     </main>
+
+    <!-- ===================== MINHAS CARTAS (editor.js) ===================== -->
+    <section id="screen-editor" class="screen" aria-labelledby="ed-title">
+      <div class="ed-top">
+        <button type="button" id="ed-back" class="ed-back" aria-label="Voltar">← Voltar</button>
+        <h1 id="ed-title" class="ed-title" tabindex="-1">✏️ Minhas cartas</h1>
+      </div>
+      <div id="ed-body" class="ed-body"></div>
+    </section>
 
     <!-- ===================== GIRAR (ROLETA) ===================== -->
     <section id="screen-spin" class="screen" aria-label="Sorteando">
@@ -201,6 +216,10 @@
       </div>
     </div>
 
+    <div class="overlay ed-overlay" id="ed-dialog" role="dialog" aria-modal="true" aria-labelledby="ed-dialog-title" hidden>
+      <div class="overlay-box ed-dialog-box" id="ed-dialog-box"></div>
+    </div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div class="confetti" id="confetti" aria-hidden="true"></div>
 
@@ -219,6 +238,8 @@
 
   <noscript><p style="padding:2rem;font-size:1.5rem">Este jogo precisa de JavaScript ligado.</p></noscript>
   <script src="data.js"></script>
+  <script src="store.js"></script>
   <script src="app.js"></script>
+  <script src="editor.js"></script>
 </body>
 </html>
