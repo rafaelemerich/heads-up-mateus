@@ -1,7 +1,7 @@
 {
-  "name": "Adivinha na Testa!",
-  "short_name": "Na Testa",
-  "description": "Jogo de adivinhar com o celular na testa. Funciona offline.",
+  "name": "Brincadeiras do Mateus!",
+  "short_name": "Brincar",
+  "description": "Adivinha na Testa e outras brincadeiras de mesa. Funciona offline.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",

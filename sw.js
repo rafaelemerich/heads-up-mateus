@@ -1,14 +1,17 @@
 /* Service worker simples: guarda os arquivos do jogo para funcionar offline. */
-const CACHE = "adivinha-testa-v5";
+const CACHE = "adivinha-testa-v6";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./editor.css",
+  "./games.css",
   "./app.js",
   "./data.js",
+  "./party-data.js",
   "./store.js",
   "./editor.js",
+  "./games.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
