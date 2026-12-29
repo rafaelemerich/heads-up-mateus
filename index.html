@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Adivinha na Testa!</title>
-  <meta name="description" content="Jogo de adivinhar com o celular na testa. Funciona offline.">
+  <title>Brincadeiras do Mateus!</title>
+  <meta name="description" content="Adivinha na Testa e outras brincadeiras de mesa. Funciona offline.">
   <meta name="theme-color" content="#6a1b9a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -16,12 +16,42 @@
   <link rel="apple-touch-icon" href="icon-180.png" sizes="180x180">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="editor.css">
+  <link rel="stylesheet" href="games.css">
 </head>
-<body class="on-home">
+<body class="on-hub">
   <div id="app">
 
-    <!-- ===================== HOME ===================== -->
-    <main id="screen-home" class="screen active" aria-labelledby="home-title">
+    <!-- ===================== HUB ===================== -->
+    <main id="screen-hub" class="screen active" aria-labelledby="hub-title">
+      <header class="home-header">
+        <img class="logo" src="img/logo.webp" alt="" width="512" height="512" decoding="async">
+        <h1 id="hub-title">Brincadeiras!</h1>
+        <p class="subtitle">Oi, Mateus! Escolhe um jogo e bora 🎉</p>
+      </header>
+      <section class="card" aria-labelledby="hub-games-title">
+        <h2 id="hub-games-title">O que vamos jogar?</h2>
+        <div id="hub-grid" class="hub-grid" style="margin-top:12px"></div>
+      </section>
+      <details class="card howto">
+        <summary>❓ Como escolher</summary>
+        <ul>
+          <li><b>Adivinha na Testa:</b> o clássico com o celular na testa.</li>
+          <li><b>Salada de Nomes:</b> duas equipes, 3 rodadas com os mesmos nomes.</li>
+          <li><b>O Impostor:</b> todo mundo vê a palavra, menos uma pessoa.</li>
+          <li><b>Quem Sou Eu?:</b> perguntas de sim ou não até descobrir o nome.</li>
+          <li><b>Tabu:</b> explique sem falar as palavras proibidas.</li>
+          <li><b>Sintonia:</b> uma dica num espectro de 1 a 10.</li>
+          <li><b>Contato:</b> a mesa descobre a palavra letra por letra.</li>
+        </ul>
+      </details>
+    </main>
+
+    <!-- ===================== BRINCADEIRAS DE MESA (games.js) ===================== -->
+    <section id="screen-party" class="screen" aria-label="Brincadeira"></section>
+
+    <!-- ===================== HOME DO ADIVINHA NA TESTA ===================== -->
+    <main id="screen-home" class="screen" aria-labelledby="home-title">
+      <button type="button" id="btn-hub-from-home" class="home-back-hub">← Brincadeiras</button>
       <header class="home-header">
         <img class="logo" src="img/logo.webp" alt="" width="512" height="512" decoding="async">
         <h1 id="home-title">Adivinha na Testa!</h1>
@@ -238,8 +268,10 @@
 
   <noscript><p style="padding:2rem;font-size:1.5rem">Este jogo precisa de JavaScript ligado.</p></noscript>
   <script src="data.js"></script>
+  <script src="party-data.js"></script>
   <script src="store.js"></script>
   <script src="app.js"></script>
   <script src="editor.js"></script>
+  <script src="games.js"></script>
 </body>
 </html>

@@ -134,5 +134,61 @@ window.HEADSUP_DATA = [
       ["Câmera", "📷"], ["Cadeado", "🔒"], ["Pipa", "🪁"], ["Ioiô", "🪀"], ["Balão", "🎈"],
       ["Coroa", "👑"], ["Ímã", "🧲"], ["Lupa", "🔍"], ["Videogame", "🎮"], ["Escada", "🪜"]
     ]
+  },
+  {
+    id: "comidas",
+    name: "Comidas",
+    emoji: "🍕",
+    colors: ["#ef6c00", "#ffca28"],
+    items: [
+      ["Pizza", "🍕"], ["Hambúrguer", "🍔"], ["Batata frita", "🍟"], ["Cachorro-quente", "🌭"], ["Pipoca", "🍿"],
+      ["Sorvete", "🍦"], ["Brigadeiro", "🍫"], ["Bolo", "🎂"], ["Coxinha", "🍗"], ["Pastel", "🥟"],
+      ["Pão de queijo", "🧀"], ["Açaí", "🫐"], ["Feijoada", "🍲"], ["Churrasco", "🥩"], ["Sushi", "🍣"],
+      ["Lasanha", "🍝"], ["Strogonoff", "🍛"], ["Miojo", "🍜"], ["Tapioca", "🫓"], ["Pamonha", "🌽"],
+      ["Curau", "🍮"], ["Canjica", "🥣"], ["Quentão", "☕"], ["Paçoca", "🥜"], ["Beiju", "🫓"],
+      ["Acarajé", "🧆"], ["Moqueca", "🦐"], ["Pão na chapa", "🍞"], ["Café", "☕"], ["Suco", "🧃"],
+      ["Melancia", "🍉"], ["Banana", "🍌"], ["Morango", "🍓"], ["Abacaxi", "🍍"], ["Uva", "🍇"]
+    ]
+  },
+  {
+    id: "festas",
+    name: "Festas",
+    emoji: "🎉",
+    colors: ["#d81b60", "#ff8a65"],
+    items: [
+      ["Aniversário", "🎂"], ["Carnaval", "🎭"], ["Festa junina", "🎪"], ["Natal", "🎄"], ["Réveillon", "🎆"],
+      ["Páscoa", "🐰"], ["Halloween", "🎃"], ["Casamento", "💍"], ["Formatura", "🎓"], ["Chá de bebê", "🍼"],
+      ["Piquenique", "🧺"], ["Karaokê", "🎤"], ["Show", "🎸"], ["Balada", "🪩"], ["Amigo secreto", "🎁"],
+      ["Confete", "🎊"], ["Balão", "🎈"], ["Fantasia", "🦸"], ["Presente", "🎁"], ["Parabéns", "🎶"],
+      ["Vela", "🕯️"], ["Convite", "💌"], ["DJ", "🎧"], ["Pista de dança", "💃"], ["Foto", "📸"]
+    ]
+  },
+  {
+    id: "brasil",
+    name: "Brasil",
+    emoji: "🇧🇷",
+    colors: ["#2e7d32", "#f9a825"],
+    items: [
+      ["Cristo Redentor", "🗽"], ["Pão de Açúcar", "⛰️"], ["Amazônia", "🌳"], ["Cataratas", "💦"], ["Pelourinho", "🏘️"],
+      ["Capivara", "🦫"], ["Tucano", "🐦"], ["Boto", "🐬"], ["Saci", "🌪️"], ["Curupira", "🦶"],
+      ["Iara", "🧜"], ["Chinelo", "🩴"], ["Rede", "🛏️"], ["Guaraná", "🥤"], ["Romeu e Julieta", "🧀"],
+      ["Farofa", "🥣"], ["Frevo", "🎺"], ["Forró", "🪗"], ["Bossa nova", "🎶"], ["Axé", "🎤"],
+      ["Novela", "📺"], ["Futebol", "⚽"], ["Carnaval", "🎭"], ["Festa junina", "🎪"], ["Churrasco", "🥩"],
+      ["Pão de queijo", "🧀"], ["Brigadeiro", "🍫"], ["Açaí", "🫐"], ["Coxinha", "🍗"], ["Pastel", "🥟"]
+    ]
+  },
+  {
+    id: "lugares",
+    name: "Lugares",
+    emoji: "📍",
+    colors: ["#0277bd", "#26c6da"],
+    items: [
+      ["Praia", "🏖️"], ["Hospital", "🏥"], ["Escola", "🏫"], ["Cinema", "🎬"], ["Shopping", "🛍️"],
+      ["Aeroporto", "✈️"], ["Padaria", "🥖"], ["Academia", "🏋️"], ["Biblioteca", "📚"], ["Museu", "🖼️"],
+      ["Zoológico", "🦁"], ["Parque", "🌳"], ["Estádio", "🏟️"], ["Teatro", "🎭"], ["Igreja", "⛪"],
+      ["Farmácia", "💊"], ["Supermercado", "🛒"], ["Banco", "🏦"], ["Correios", "📮"], ["Delegacia", "🚓"],
+      ["Restaurante", "🍽️"], ["Hotel", "🏨"], ["Fazenda", "🚜"], ["Floresta", "🌲"], ["Deserto", "🏜️"],
+      ["Montanha", "⛰️"], ["Ilha", "🏝️"], ["Cachoeira", "💦"], ["Castelo", "🏰"], ["Estação", "🚉"]
+    ]
   }
 ];

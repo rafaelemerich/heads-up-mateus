@@ -55,8 +55,8 @@ body::before {
 body.on-reveal::before, body.on-countdown::before, body.on-play::before { display: none; }
 
 /* Telas de jogo: nada de rolagem / seleção / zoom acidental */
-body:not(.on-home) { overflow: hidden; position: fixed; inset: 0; width: 100%; }
-body:not(.on-home) #app { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+body:not(.on-home):not(.on-hub):not(.on-party) { overflow: hidden; position: fixed; inset: 0; width: 100%; }
+body:not(.on-home):not(.on-hub):not(.on-party) #app { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
 @keyframes bgShift {
   0% { background-position: 0% 50%; }
@@ -93,7 +93,7 @@ h1, h2, h3 { margin: 0; }
   padding: calc(14px + var(--safe-t)) calc(14px + var(--safe-r)) calc(120px + var(--safe-b)) calc(14px + var(--safe-l));
 }
 
-.screen:not(#screen-home) {
+.screen:not(#screen-home):not(#screen-hub):not(#screen-party):not(#screen-editor) {
   position: fixed;
   inset: 0;
   height: var(--vh);

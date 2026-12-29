@@ -52,6 +52,12 @@
   );
   if (!Array.isArray(settings.cats)) settings.cats = [];
   pruneCats();
+  if (!store.get("hu-cats-party-v1", false)) {
+    ["comidas", "festas", "brasil", "lugares"].forEach((id) => {
+      if (allCatIds().includes(id) && !settings.cats.includes(id)) settings.cats.push(id);
+    });
+    store.set("hu-cats-party-v1", true);
+  }
   if (!settings.cats.length) settings.cats = allCatIds();
   if (settings.mode !== "spin" && settings.mode !== "round") settings.mode = "spin";
   settings.duration = clamp(Number(settings.duration) || 60, DUR_MIN, DUR_MAX);
@@ -320,8 +326,8 @@
     el.classList.add("active");
     document.body.className = "on-" + name;
     current = name;
-    if (name === "home") window.scrollTo(0, 0);
-    if (name === "home" && swReloadPending) reloadForUpdate();
+    if (name === "home" || name === "hub") window.scrollTo(0, 0);
+    if ((name === "home" || name === "hub") && swReloadPending) reloadForUpdate();
   }
 
   /* ================== Utilidades de UI ================== */
@@ -982,7 +988,7 @@
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (!hadController || swRefreshing) return;
-      if (current === "home") reloadForUpdate();
+      if (current === "home" || current === "hub") reloadForUpdate();
       else swReloadPending = true; // recarrega ao voltar para o início
     });
     window.addEventListener("load", () => {
@@ -1021,7 +1027,7 @@
     bindPlay();
     setupDebug();
     syncHome();
-    show("home");
+    show("hub");
     registerSW();
     document.addEventListener("pointerdown", () => Sound.unlock(), { once: true, capture: true });
   }
