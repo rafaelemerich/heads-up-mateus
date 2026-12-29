@@ -277,11 +277,11 @@ h1 { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 900; letter-spacing: -.5p
 }
 .reel-strip { position: absolute; left: 0; right: 0; top: 0; will-change: transform; }
 .reel-item {
-  height: var(--item-h); display: flex; align-items: center; justify-content: center; gap: .4em;
-  font-size: calc(var(--item-h) * .34); font-weight: 900; white-space: nowrap; padding: 0 1.2em; overflow: hidden;
+  height: var(--item-h); display: flex; align-items: center; justify-content: center; gap: .35em;
+  font-size: calc(var(--item-h) * .22); font-weight: 900; white-space: nowrap; padding: 0 1.7em; overflow: hidden;
 }
-.reel-item .e { font-family: var(--emoji); }
-.reel-item .t { overflow: hidden; text-overflow: ellipsis; }
+.reel-item .e { font-family: var(--emoji); flex: 0 0 auto; }
+.reel-item .t { min-width: 0; overflow: hidden; text-overflow: clip; }
 .reel-marker { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; font-size: 2rem; color: #ff6d00; }
 .reel-marker.left { left: 6px; }
 .reel-marker.right { right: 6px; }
@@ -505,6 +505,7 @@ h1 { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 900; letter-spacing: -.5p
   .panel { padding: 14px; gap: 8px; }
   .panel-emoji { font-size: 2.4rem; }
   .reel { --item-h: 25vh; }
+  .reel-item { font-size: calc(var(--item-h) * .26); padding: 0 1.8em; }
   .spin-label { font-size: 1.3rem; }
 }
 
