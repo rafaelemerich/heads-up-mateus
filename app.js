@@ -136,7 +136,7 @@
         osc.stop(t0 + dur + 0.05);
       } catch (e) { /* ignorado */ }
     },
-    tick(pitch = 1) { this.tone(900 * pitch, 0.04, { type: "square", vol: 0.07 }); },
+    tick(pitch = 1) { this.tone(720 * pitch, 0.028, { type: "triangle", vol: 0.09, slideTo: 420 * pitch }); },
     clock() { this.tone(1200, 0.05, { type: "triangle", vol: 0.15 }); },
     fanfare() {
       const notes = [523.25, 659.25, 783.99, 1046.5];
@@ -358,6 +358,7 @@
   function refit() {
     if (current === "reveal") fitText($("#reveal-word"), $("#reveal-box"));
     if (current === "play") fitText($("#play-word"), $("#play-box"));
+    if (current === "spin") refitSpin();
   }
   let refitRaf = 0;
   const scheduleRefit = () => {
@@ -530,6 +531,7 @@
   }
 
   function goHome() {
+    stopSpin();
     stopRound(true);
     unlockOrientation();
     $("#rotate-overlay").hidden = true;
@@ -539,19 +541,98 @@
   }
 
   /* ================== MODO GIRAR ================== */
+  // Curva suave C¹: acelera do repouso (0 → SPIN_RAMP) e desacelera com atrito
+  // físico constante (SPIN_RAMP → 1), mantendo a velocidade abaixo do limite de
+  // serrilhamento visual (~15 itens/s) e sem arrastar no final.
+  const SPIN_RAMP = 0.12;
+  const SPIN_DECAY = 1.25;
+  const SPIN_A1 = (2 / Math.PI) * SPIN_RAMP;
+  const SPIN_A2 = (1 - SPIN_RAMP) / (SPIN_DECAY + 1);
+  const SPIN_AREA = SPIN_A1 + SPIN_A2;
+
+  function spinProgress(t) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    if (t <= SPIN_RAMP) return (SPIN_A1 * (1 - Math.cos((Math.PI / 2) * (t / SPIN_RAMP)))) / SPIN_AREA;
+    const u = (t - SPIN_RAMP) / (1 - SPIN_RAMP);
+    return (SPIN_A1 + SPIN_A2 * (1 - Math.pow(1 - u, SPIN_DECAY + 1))) / SPIN_AREA;
+  }
+
   let spinRaf = 0;
+  let spinTimer = 0;
+  let spinActive = null;
+
+  function stopSpin() {
+    cancelAnimationFrame(spinRaf);
+    clearTimeout(spinTimer);
+    spinRaf = 0;
+    spinTimer = 0;
+    spinActive = null;
+  }
+
+  function placeStrip(strip, y) {
+    strip.style.transform = `translate3d(0, ${y.toFixed(2)}px, 0)`;
+  }
+
+  /** Mede as posições reais das linhas inicial e sorteada para centralizar sem deriva de subpixel. */
+  function measureSpinTrack(state) {
+    const reelMid = state.reel.clientHeight / 2;
+    const startRow = state.strip.children[state.startIdx];
+    const targetRow = state.strip.children[state.targetIdx];
+    if (!startRow || !targetRow) return;
+    state.startY = reelMid - (startRow.offsetTop + startRow.offsetHeight / 2);
+    state.endY = reelMid - (targetRow.offsetTop + targetRow.offsetHeight / 2);
+  }
+
+  function refitSpin() {
+    if (!spinActive) return;
+    fitReelItems(spinActive.strip);
+    measureSpinTrack(spinActive);
+    if (spinActive.landed) placeStrip(spinActive.strip, spinActive.endY);
+  }
+
+  /** Monta a sequência da roleta evitando itens repetidos colados um no outro. */
+  function buildSpinItems(target, count, targetIdx) {
+    const pool = Deck.allItems();
+    const pick = (avoidA, avoidB) => {
+      if (pool.length <= 1) return target;
+      for (let tries = 0; tries < 10; tries++) {
+        const it = pool[Math.floor(Math.random() * pool.length)];
+        if (it.id !== avoidA && it.id !== avoidB) return it;
+      }
+      return pool.find((it) => it.id !== avoidA && it.id !== avoidB) || pool[0];
+    };
+    const items = new Array(count);
+    items[targetIdx] = target;
+    for (let i = 0; i < count; i++) {
+      if (i === targetIdx) continue;
+      const prevId = i > 0 && items[i - 1] ? items[i - 1].id : null;
+      const avoidTarget = (i === targetIdx - 1 || i === targetIdx + 1) ? target.id : null;
+      items[i] = pick(prevId, avoidTarget);
+    }
+    return items;
+  }
+
   function startSpin() {
     const target = Deck.next();
     if (!target) return;
+    stopSpin();
     show("spin");
+
+    const reel = $("#reel");
+    const strip = $("#reel-strip");
+    const labelEl = $("#spin-label");
+    reel.classList.remove("landed");
+    labelEl.classList.remove("landed");
+    labelEl.textContent = "Sorteando…";
     $("#spin-status").textContent = "Sorteando um personagem";
 
-    const strip = $("#reel-strip");
-    strip.textContent = "";
-    const COUNT = 42;
+    const COUNT = REDUCED_MOTION ? 7 : 26;
+    const START_INDEX = 1;
     const TARGET_INDEX = COUNT - 2;
-    const items = [];
-    for (let i = 0; i < COUNT; i++) items.push(i === TARGET_INDEX ? target : Deck.randomAny());
+    const items = buildSpinItems(target, COUNT, TARGET_INDEX);
+
+    const frag = document.createDocumentFragment();
     for (const it of items) {
       const row = document.createElement("div");
       row.className = "reel-item";
@@ -562,81 +643,109 @@
       t.className = "t";
       t.textContent = it.name;
       row.append(e, t);
-      strip.appendChild(row);
+      frag.appendChild(row);
     }
+    strip.textContent = "";
+    strip.appendChild(frag);
 
     fitReelItems(strip);
-    // offsetHeight ignora o scale(.97) da animação de entrada da tela.
-    const itemH = strip.firstChild.offsetHeight || 100;
-    const startP = 1;
-    const endP = TARGET_INDEX;
-    const duration = REDUCED_MOTION ? 500 : 3400 + Math.random() * 600;
-    const ease = (t) => 1 - Math.pow(1 - t, 4); // easeOutQuart: rápido → devagar
-    const t0 = performance.now();
-    let lastIdx = -1;
+    const state = { reel, strip, startIdx: START_INDEX, targetIdx: TARGET_INDEX, startY: 0, endY: 0, landed: false };
+    measureSpinTrack(state);
+    spinActive = state;
+    placeStrip(strip, state.startY);
 
-    const place = (p) => {
-      // item central p → topo da faixa em (p - 1) * itemH
-      strip.style.transform = `translate3d(0, ${(-(p - 1) * itemH).toFixed(2)}px, 0)`;
-    };
+    const duration = REDUCED_MOTION ? 450 : 2900 + Math.random() * 400;
+    const span = TARGET_INDEX - START_INDEX;
+    let t0 = 0;
+    let lastIdx = START_INDEX;
+    let lastTickAt = 0;
 
-    cancelAnimationFrame(spinRaf);
     const frame = (now) => {
+      if (spinActive !== state) return;
+      if (!t0) t0 = now;
       const t = Math.min(1, (now - t0) / duration);
-      const p = startP + (endP - startP) * ease(t);
-      place(p);
-      const idx = Math.round(p);
+      const prog = spinProgress(t);
+      const y = state.startY + (state.endY - state.startY) * prog;
+      placeStrip(strip, y);
+
+      const idx = START_INDEX + Math.round(span * prog);
       if (idx !== lastIdx) {
         lastIdx = idx;
-        Sound.tick(1 + t * 0.4);
-        if (t > 0.6) vibrate(8);
+        if (now - lastTickAt >= 45 || idx === TARGET_INDEX) {
+          lastTickAt = now;
+          Sound.tick(0.95 + prog * 0.35);
+          if (t > 0.55) vibrate(8);
+        }
       }
-      if (t < 1) spinRaf = requestAnimationFrame(frame);
-      else {
-        place(endP);
-        if (centeredReelName(strip, itemH) !== target.name) place(endP);
-        setTimeout(() => reveal(target), 380);
+
+      if (t < 1) {
+        spinRaf = requestAnimationFrame(frame);
+      } else {
+        state.landed = true;
+        placeStrip(strip, state.endY);
+        reel.classList.add("landed");
+        labelEl.classList.add("landed");
+        labelEl.textContent = "✨ Saiu!";
+        vibrate(25);
+        spinTimer = setTimeout(() => {
+          if (spinActive === state && current === "spin") reveal(target);
+        }, REDUCED_MOTION ? 260 : 520);
       }
     };
     spinRaf = requestAnimationFrame(frame);
   }
 
-  /** Nome da linha que está no meio da roleta, pela posição sem o scale da tela. */
-  function centeredReelName(strip, itemH) {
-    const reel = strip.parentElement;
-    const mid = (reel.offsetHeight || itemH * 3) / 2;
-    const m = /translate3d\(\s*0(?:px)?,\s*(-?[\d.]+)px/.exec(strip.style.transform || "");
-    const y = m ? Number(m[1]) : 0;
-    let best = null, bestD = Infinity;
-    for (let i = 0; i < strip.children.length; i++) {
-      const d = Math.abs(i * itemH + itemH / 2 + y - mid);
-      if (d < bestD) { bestD = d; best = strip.children[i]; }
-    }
-    const label = best && best.querySelector(".t");
-    return label ? label.textContent : "";
-  }
-
-  /** Encolhe a letra de cada linha da roleta até o nome caber inteiro. */
+  /**
+   * Ajusta a fonte apenas das linhas que transbordam o espaço de 2 linhas da roleta.
+   * Faz a leitura inicial em lote para evitar dezenas de reflows antes do giro.
+   */
   function fitReelItems(strip) {
-    for (const row of strip.children) {
-      const label = row.querySelector(".t");
-      row.style.fontSize = "";
-      const max = parseFloat(getComputedStyle(row).fontSize) || 28;
-      let lo = 13, hi = max;
-      // Mede o texto, não a linha: o overflow escondido impede a linha de "vazar".
-      const fits = () => !label || label.scrollWidth <= label.clientWidth + 1;
-      row.style.fontSize = hi + "px";
-      if (fits()) continue;
-      for (let i = 0; i < 12 && hi - lo > 0.5; i++) {
+    const rows = Array.from(strip.children);
+    if (!rows.length) return;
+    const labels = rows.map((r) => r.querySelector(".t"));
+    for (const label of labels) {
+      if (!label) continue;
+      label.style.fontSize = "";
+      label.style.overflowWrap = "";
+    }
+
+    const firstRow = rows[0];
+    const firstLabel = labels[0];
+    if (!firstRow || !firstLabel) return;
+    const rowCS = getComputedStyle(firstRow);
+    const padV = (parseFloat(rowCS.paddingTop) || 0) + (parseFloat(rowCS.paddingBottom) || 0);
+    const maxH = Math.max(24, firstRow.clientHeight - padV);
+    const maxFont = parseFloat(getComputedStyle(firstLabel).fontSize) || 32;
+    const minFont = 14;
+
+    const fits = (row, label) =>
+      label.scrollHeight <= maxH + 1 &&
+      label.scrollWidth <= label.clientWidth + 1 &&
+      row.scrollWidth <= row.clientWidth + 1;
+
+    // 1ª passada só de leitura: identifica quais poucas linhas realmente precisam reduzir.
+    const overflowing = [];
+    for (let i = 0; i < rows.length; i++) {
+      const label = labels[i];
+      if (label && !fits(rows[i], label)) overflowing.push([rows[i], label]);
+    }
+    for (const [row, label] of overflowing) {
+      let lo = minFont, hi = maxFont;
+      for (let step = 0; step < 8 && hi - lo > 0.75; step++) {
         const mid = (lo + hi) / 2;
-        row.style.fontSize = mid + "px";
-        if (fits()) lo = mid; else hi = mid;
+        label.style.fontSize = mid.toFixed(1) + "px";
+        if (fits(row, label)) lo = mid; else hi = mid;
       }
-      row.style.fontSize = Math.floor(lo) + "px";
+      label.style.fontSize = Math.floor(lo) + "px";
+      if (!fits(row, label)) {
+        // Último recurso para uma palavra gigante sem espaços (cartas personalizadas).
+        label.style.overflowWrap = "anywhere";
+      }
     }
   }
 
   function reveal(item) {
+    stopSpin();
     show("reveal");
     $("#reveal-emoji").textContent = item.emoji;
     $("#reveal-word").textContent = item.name;
