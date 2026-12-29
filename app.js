@@ -565,7 +565,9 @@
       strip.appendChild(row);
     }
 
-    const itemH = strip.firstChild.getBoundingClientRect().height || 100;
+    fitReelItems(strip);
+    // offsetHeight ignora o scale(.97) da animação de entrada da tela.
+    const itemH = strip.firstChild.offsetHeight || 100;
     const startP = 1;
     const endP = TARGET_INDEX;
     const duration = REDUCED_MOTION ? 500 : 3400 + Math.random() * 600;
@@ -573,12 +575,16 @@
     const t0 = performance.now();
     let lastIdx = -1;
 
+    const place = (p) => {
+      // item central p → topo da faixa em (p - 1) * itemH
+      strip.style.transform = `translate3d(0, ${(-(p - 1) * itemH).toFixed(2)}px, 0)`;
+    };
+
     cancelAnimationFrame(spinRaf);
     const frame = (now) => {
       const t = Math.min(1, (now - t0) / duration);
       const p = startP + (endP - startP) * ease(t);
-      // item central p → topo da faixa em (p - 1) * itemH
-      strip.style.transform = `translate3d(0, ${(-(p - 1) * itemH).toFixed(2)}px, 0)`;
+      place(p);
       const idx = Math.round(p);
       if (idx !== lastIdx) {
         lastIdx = idx;
@@ -586,9 +592,48 @@
         if (t > 0.6) vibrate(8);
       }
       if (t < 1) spinRaf = requestAnimationFrame(frame);
-      else setTimeout(() => reveal(target), 380);
+      else {
+        place(endP);
+        if (centeredReelName(strip, itemH) !== target.name) place(endP);
+        setTimeout(() => reveal(target), 380);
+      }
     };
     spinRaf = requestAnimationFrame(frame);
+  }
+
+  /** Nome da linha que está no meio da roleta, pela posição sem o scale da tela. */
+  function centeredReelName(strip, itemH) {
+    const reel = strip.parentElement;
+    const mid = (reel.offsetHeight || itemH * 3) / 2;
+    const m = /translate3d\(\s*0(?:px)?,\s*(-?[\d.]+)px/.exec(strip.style.transform || "");
+    const y = m ? Number(m[1]) : 0;
+    let best = null, bestD = Infinity;
+    for (let i = 0; i < strip.children.length; i++) {
+      const d = Math.abs(i * itemH + itemH / 2 + y - mid);
+      if (d < bestD) { bestD = d; best = strip.children[i]; }
+    }
+    const label = best && best.querySelector(".t");
+    return label ? label.textContent : "";
+  }
+
+  /** Encolhe a letra de cada linha da roleta até o nome caber inteiro. */
+  function fitReelItems(strip) {
+    for (const row of strip.children) {
+      const label = row.querySelector(".t");
+      row.style.fontSize = "";
+      const max = parseFloat(getComputedStyle(row).fontSize) || 28;
+      let lo = 13, hi = max;
+      // Mede o texto, não a linha: o overflow escondido impede a linha de "vazar".
+      const fits = () => !label || label.scrollWidth <= label.clientWidth + 1;
+      row.style.fontSize = hi + "px";
+      if (fits()) continue;
+      for (let i = 0; i < 12 && hi - lo > 0.5; i++) {
+        const mid = (lo + hi) / 2;
+        row.style.fontSize = mid + "px";
+        if (fits()) lo = mid; else hi = mid;
+      }
+      row.style.fontSize = Math.floor(lo) + "px";
+    }
   }
 
   function reveal(item) {
