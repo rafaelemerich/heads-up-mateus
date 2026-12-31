@@ -1,4 +1,4 @@
-/* Adivinha na Testa! — "Minhas cartas": editor manual, criação automática (Wikidata),
+/* O Que Sou — "Minhas cartas": editor manual, criação automática (Wikidata),
  * compartilhar e importar. Depende de store.js (window.HeadsUpStore) e app.js (window.HeadsUpGame).
  * Se este arquivo falhar, o jogo continua funcionando (o botão "Minhas cartas" fica escondido).
  * Regra de segurança: dado do usuário/da rede vai sempre por textContent (nunca innerHTML).
@@ -1084,7 +1084,7 @@
       try { bytes = await pipeBytes(bytes, new DecompressionStream("deflate-raw"), MAX_JSON_BYTES); }
       catch (e) { throw e && e.friendly ? e : friendly("O link veio cortado ou com defeito. Peça para mandarem de novo (ou o arquivo)."); }
     } else if (kind !== "j") {
-      throw friendly("Esse código não é do Adivinha na Testa.");
+      throw friendly("Esse código não é do O Que Sou.");
     }
     if (bytes.length > MAX_JSON_BYTES) throw friendly("Essas cartas são grandes demais.");
     try { return JSON.parse(dec.decode(bytes)); }
@@ -1127,7 +1127,7 @@
   }
 
   function confirmImport(list) {
-    if (!list.length) { infoDialog("Nada para adicionar", "Não encontrei cartas aí. Confira se é um link ou arquivo do Adivinha na Testa."); return; }
+    if (!list.length) { infoDialog("Nada para adicionar", "Não encontrei cartas aí. Confira se é um link ou arquivo do O Que Sou."); return; }
     const one = list.length === 1;
     const bodyEls = [];
     if (one) {
@@ -1180,7 +1180,7 @@
     reader.onload = () => {
       let obj;
       try { obj = JSON.parse(String(reader.result || "")); }
-      catch (e) { infoDialog("Arquivo inválido", "Esse arquivo não é de cartas do Adivinha na Testa (precisa ser .json)."); return; }
+      catch (e) { infoDialog("Arquivo inválido", "Esse arquivo não é de cartas do O Que Sou (precisa ser .json)."); return; }
       confirmImport(categoriesFromAny(obj));
     };
     reader.readAsText(file);
@@ -1271,7 +1271,7 @@
       type: "button", class: "ed-big ed-primary", disabled: true,
       onclick: async () => {
         try {
-          await navigator.share({ title: "Adivinha na Testa!", text: `Cartas “${c.name}” para o Adivinha na Testa!`, url });
+          await navigator.share({ title: "O Que Sou", text: `Cartas “${c.name}” para o O Que Sou!`, url });
         } catch (e) {
           if (e && e.name === "AbortError") return;
           const ok = await copyText(url, box);

@@ -1,5 +1,5 @@
 /* Service worker simples: guarda os arquivos do jogo para funcionar offline. */
-const CACHE = "adivinha-testa-v10";
+const CACHE = "adivinha-testa-v11";
 const ASSETS = [
   "./",
   "./index.html",

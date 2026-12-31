@@ -1,6 +1,6 @@
-/* Brincadeiras de mesa: hub + Salada de Nomes, Impostor, Quem Sou Eu?, Tabu, Sintonia, Contato,
+/* Brincadeiras de mesa: hub + Salada de Nomes, Impostor, Tabu, Sintonia, Contato,
  * Forca, Batata Quente, Telefone Desenhado, Detetive, Blefe e Defenda o Absurdo.
- * Independente do Adivinha na Testa, mas reaproveita som/vibração das configurações e as cartas.
+ * Independente do O Que Sou, mas reaproveita som/vibração das configurações e as cartas.
  */
 (function () {
   "use strict";
@@ -449,85 +449,6 @@
         h("p", { class: "secret-word", text: Imp.word }),
         h("div", { class: "party-actions" },
           h("button", { type: "button", class: "big-btn", onclick: impostorSetup }, "Jogar de novo"),
-          h("button", { type: "button", class: "mid-btn", onclick: showHub }, "Outras brincadeiras"))),
-    ]);
-  }
-
-  /* ===================== QUEM SOU EU ===================== */
-  const Quem = { names: [], i: 0, words: {}, questions: 0, done: [] };
-
-  function quemSetup() {
-    render([
-      topBar("🙋 Quem Sou Eu?", showHub),
-      h("div", { class: "party-panel" },
-        h("p", { class: "party-help", text: "O celular mostra o nome para a mesa. Quem está adivinhando faz perguntas de sim ou não. No “não”, passa a vez." }),
-        h("label", { class: "party-field" }, "Jogadores (um por linha)",
-          h("textarea", { id: "quem-names", placeholder: "Ana\nBruno\nCarla" }, (Quem.names.join("\n") || "Jogador 1\nJogador 2\nJogador 3"))),
-        h("div", { class: "party-actions" },
-          h("button", { type: "button", class: "big-btn", onclick: startQuem }, "COMEÇAR"))),
-    ]);
-  }
-  function startQuem() {
-    const names = uniq(($("#quem-names").value || "").split(/\n+/));
-    if (names.length < 2) { G.toast("Coloque pelo menos 2 jogadores."); return; }
-    Quem.names = names;
-    Quem.i = 0;
-    Quem.done = [];
-    Quem.words = {};
-    const pool = shuffle(quemPool());
-    names.forEach((nm, idx) => { Quem.words[nm] = pool[idx % pool.length]; });
-    Quem.questions = 0;
-    quemTurn();
-  }
-  function quemPool() {
-    return uniq((DATA.quem || []).concat(allCardNames()));
-  }
-  function quemTurn() {
-    if (Quem.done.length >= Quem.names.length) { quemEnd(); return; }
-    const name = Quem.names[Quem.i];
-    if (Quem.done.includes(name)) {
-      Quem.i = (Quem.i + 1) % Quem.names.length;
-      quemTurn();
-      return;
-    }
-    render([
-      h("div", { class: "play-box-party" },
-        h("p", { class: "party-help", text: `${name}, não olhe a tela. Os outros veem:` }),
-        h("div", { class: "secret-word", text: Quem.words[name] || "" }),
-        h("p", { class: "party-scoreline", text: `Perguntas nesta vez: ${Quem.questions}` }),
-        Quem.done.length ? h("p", { class: "party-help", text: "Já descobriram: " + Quem.done.join(", ") }) : null,
-        h("div", { class: "yesno" },
-          h("button", { type: "button", class: "mid-btn ok", onclick: () => quemAnswer(true) }, "Sim"),
-          h("button", { type: "button", class: "mid-btn no", onclick: () => quemAnswer(false) }, "Não")),
-        h("button", { type: "button", class: "big-btn", onclick: quemGotIt }, "Acertou quem é!"),
-        exitBtn()),
-    ], "play");
-  }
-  function quemAnswer(yes) {
-    Quem.questions++;
-    if (yes) { sfx.ok(); quemTurn(); }
-    else {
-      sfx.pass();
-      Quem.i = (Quem.i + 1) % Quem.names.length;
-      Quem.questions = 0;
-      quemTurn();
-    }
-  }
-  function quemGotIt() {
-    sfx.ok(); vibrate(80);
-    Quem.done.push(Quem.names[Quem.i]);
-    Quem.i = (Quem.i + 1) % Quem.names.length;
-    Quem.questions = 0;
-    quemTurn();
-  }
-  function quemEnd() {
-    render([
-      topBar("🙋 Todo mundo descobriu!", showHub),
-      h("div", { class: "party-panel" },
-        h("p", { text: "Ordem em que cada um acertou:" }),
-        h("ol", null, Quem.done.map((nm) => h("li", { text: nm }))),
-        h("div", { class: "party-actions" },
-          h("button", { type: "button", class: "big-btn", onclick: quemSetup }, "Jogar de novo"),
           h("button", { type: "button", class: "mid-btn", onclick: showHub }, "Outras brincadeiras"))),
     ]);
   }
@@ -1546,10 +1467,9 @@
 
   /* ===================== Hub ===================== */
   const GAMES = [
-    { id: "testa", emoji: "📱", title: "Adivinha na Testa", blurb: "O clássico: celular na testa e a galera dá dicas.", c1: "#7c4dff", c2: "#e040fb" },
+    { id: "testa", emoji: "📱", title: "O Que Sou", blurb: "O clássico: celular na testa e a galera dá dicas.", c1: "#7c4dff", c2: "#e040fb" },
     { id: "salad", emoji: "🥗", title: "Salada de Nomes", blurb: "3 rodadas: livre, uma palavra e mímica.", c1: "#43a047", c2: "#9ccc65" },
     { id: "impostor", emoji: "🕵️", title: "O Impostor", blurb: "Uma palavra secreta e uma pessoa no escuro.", c1: "#3949ab", c2: "#5c6bc0" },
-    { id: "quem", emoji: "🙋", title: "Quem Sou Eu?", blurb: "Perguntas de sim ou não até descobrir o nome.", c1: "#fb8c00", c2: "#fdd835" },
     { id: "tabu", emoji: "🚫", title: "Tabu", blurb: "Explique a palavra sem falar as proibidas.", c1: "#e53935", c2: "#ff7043" },
     { id: "sintonia", emoji: "📡", title: "Sintonia", blurb: "Uma dica, um espectro e um chute de 1 a 10.", c1: "#00897b", c2: "#4fc3f7" },
     { id: "contato", emoji: "🔤", title: "Contato", blurb: "Associação de palavras, letra por letra.", c1: "#8e24aa", c2: "#29b6f6" },
@@ -1592,7 +1512,6 @@
     }
     if (id === "salad") saladSetup();
     else if (id === "impostor") impostorSetup();
-    else if (id === "quem") quemSetup();
     else if (id === "tabu") tabuSetup();
     else if (id === "sintonia") sintoniaSetup();
     else if (id === "contato") contatoSetup();

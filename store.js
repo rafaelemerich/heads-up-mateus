@@ -1,4 +1,4 @@
-/* Adivinha na Testa! — "Minhas cartas": categorias criadas pelo usuário.
+/* O Que Sou — "Minhas cartas": categorias criadas pelo usuário.
  * Guarda as categorias próprias no localStorage e devolve "todas as categorias"
  * (padrão do jogo + próprias) para o resto do app. Nunca altera window.HEADSUP_DATA.
  * Tudo é tolerante a localStorage indisponível, cheio ou corrompido.

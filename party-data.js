@@ -1,4 +1,4 @@
-/* Bancos de palavras das brincadeiras de mesa (além do Adivinha na Testa). */
+/* Bancos de palavras das brincadeiras de mesa (além do O Que Sou). */
 window.PARTY_DATA = {
   impostor: [
     "Praia", "Hospital", "Churrasco", "Escola", "Cinema", "Shopping", "Aeroporto", "Padaria",
@@ -365,34 +365,6 @@ window.PARTY_DATA = {
     "XÍCARA", "XADREZ", "XAROPE",
     "IOGURTE", "IATE",
     "ZEBRA", "ZOOLÓGICO", "ZÍPER"
-  ],
-  quem: [
-    "Neymar", "Pelé", "Anitta", "Xuxa", "Silvio Santos", "Faustão", "Ayrton Senna",
-    "Gisele Bündchen", "Ivete Sangalo", "Caetano Veloso", "Gilberto Gil", "Rita Lee",
-    "Renato Russo", "Cazuza", "Tim Maia", "Elis Regina", "Chico Buarque", "Tom Jobim",
-    "Monteiro Lobato", "Machado de Assis", "Santos Dumont", "Tiradentes", "Dom Pedro",
-    "Mickey", "Harry Potter", "Homem-Aranha", "Batman", "Elsa", "Shrek", "Pikachu",
-    "Mario", "Goku", "Naruto", "Luffy", "Bob Esponja", "Mônica", "Cebolinha",
-    "Sherlock Holmes", "James Bond", "Darth Vader", "Yoda", "Barbie", "Ken",
-    "Papai Noel", "Saci", "Curupira", "Iara", "Carmen Miranda", "Oscar Niemeyer",
-    "Paulo Coelho", "Fernanda Montenegro", "Wagner Moura", "Taís Araújo", "Lázaro Ramos",
-    "Rodrigo Santoro", "Bruna Marquezine", "Marina Ruy Barbosa", "Luciano Huck",
-    "Ana Maria Braga", "Fátima Bernardes", "William Bonner", "Galvão Bueno",
-    "Casimiro", "Whindersson Nunes", "Porta dos Fundos", "Mamonas Assassinas",
-    "Charlie Brown Jr.", "Legião Urbana", "Titãs", "Os Paralamas", "Skank",
-    "Seu Jorge", "Criolo", "Emicida", "Ludmilla", "Pabllo Vittar", "Luísa Sonza",
-    "Gusttavo Lima", "Marília Mendonça", "Jorge e Mateus", "Zé Neto e Cristiano",
-    "Michel Teló", "Luan Santana", "Ivete", "Claudia Leitte", "Daniela Mercury",
-    "Beth Carvalho", "Zeca Pagodinho", "Martinho da Vila", "Alcione", "Bethânia",
-    "Gal Costa", "Maria Bethânia", "Djavan", "Milton Nascimento", "Toquinho",
-    "Vinicius de Moraes", "Cartola", "Adoniran Barbosa", "Noel Rosa", "Pixinguinha",
-    "Heitor Villa-Lobos", "Tarsila do Amaral", "Candido Portinari", "Aleijadinho",
-    "Pelé", "Garrincha", "Zico", "Romário", "Ronaldo", "Ronaldinho", "Marta",
-    "Formiga", "Hortência", "Daiane dos Santos", "Rebeca Andrade", "Rayssa Leal",
-    "Gabriel Medina", "Ítalo Ferreira", "Isaquias Queiroz", "Alison dos Santos",
-    "Ayrton Senna", "Nelson Piquet", "Rubens Barrichello", "Felipe Massa",
-    "Anderson Silva", "José Aldo", "Amanda Nunes", "Popó", "Hortência Marcari",
-    "Guga", "Gustavo Kuerten", "Hortência", "Magic Paula", "Oscar Schmidt"
   ],
   forca: [
     { cat: "Filme", word: "O Rei Leão" },

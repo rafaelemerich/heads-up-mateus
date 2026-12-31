@@ -1,4 +1,4 @@
-/* Categorias do jogo "Adivinha na Testa".
+/* Categorias do jogo "O Que Sou".
  * Cada item: [nome, emoji]. O emoji é opcional (string vazia usa o emoji da categoria).
  */
 window.HEADSUP_DATA = [

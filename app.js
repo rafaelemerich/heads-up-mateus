@@ -1,4 +1,4 @@
-/* Adivinha na Testa! — lógica do jogo (sem dependências). */
+/* O Que Sou — lógica do jogo (sem dependências). */
 (function () {
   "use strict";
 
