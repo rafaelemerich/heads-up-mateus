@@ -166,6 +166,8 @@ body.on-party-play #screen-party.screen {
   align-items: center;
   gap: 12px;
 }
+/* As caixas rolam: nada dentro delas pode ser espremido (o boneco da Forca chegava a altura zero). */
+.pass-box > *, .secret-box > *, .play-box-party > * { flex-shrink: 0; }
 .pass-box h2, .secret-box h2, .play-box-party h2 { font-size: 1.6rem; }
 .secret-word {
   font-size: clamp(2rem, 10vw, 3.4rem);
@@ -241,7 +243,15 @@ body.on-party-play #screen-party.screen {
 .tabu-actions .skip { background: #ff9800; color: #fff; }
 .tabu-actions .foul { background: #e53935; color: #fff; }
 
-.forca-svg { width: min(180px, 46vw); height: auto; }
+.forca-svg { width: auto; height: clamp(84px, calc(var(--vh) * .19), 180px); }
+.forca-box p { margin: 0; }
+.forca-guess { display: flex; align-items: flex-end; gap: 8px; width: 100%; }
+.forca-guess .party-field { flex: 1; min-width: 0; text-align: left; }
+.forca-guess input { width: 100%; }
+.forca-guess .mid-btn { flex: none; min-height: 52px; padding: 0 18px; background: #f1eaf7; }
+@media (max-height: 720px) {
+  .forca-box { gap: 8px; padding: 14px 16px; }
+}
 .forca-blanks {
   font-size: clamp(1.4rem, 7vw, 2.2rem);
   font-weight: 900;

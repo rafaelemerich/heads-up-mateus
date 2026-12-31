@@ -93,7 +93,8 @@ h1, h2, h3 { margin: 0; }
   padding: calc(14px + var(--safe-t)) calc(14px + var(--safe-r)) calc(120px + var(--safe-b)) calc(14px + var(--safe-l));
 }
 
-.screen:not(#screen-home):not(#screen-hub):not(#screen-party):not(#screen-editor) {
+/* :where() mantém a especificidade baixa: as regras #screen-* de cada tela precisam vencer esta. */
+.screen:where(:not(#screen-home):not(#screen-hub):not(#screen-party):not(#screen-editor)) {
   position: fixed;
   inset: 0;
   height: var(--vh);
@@ -274,7 +275,8 @@ h1 { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 900; letter-spacing: -.5p
 @keyframes spinPulse { 0%, 100% { opacity: 1; } 50% { opacity: .68; } }
 .reel {
   --item-h: clamp(92px, 19vh, 136px);
-  position: relative; width: min(94vw, 760px); height: calc(var(--item-h) * 3);
+  /* flex: none — se a roleta encolhesse, o sorteado sairia do meio da faixa dourada. */
+  position: relative; flex: none; width: min(94vw, 760px); max-width: 100%; height: calc(var(--item-h) * 3);
   overflow: hidden; border-radius: 28px;
   background: #fffdf7;
   contain: layout style paint;
@@ -364,20 +366,30 @@ h1 { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 900; letter-spacing: -.5p
 }
 .big-cat { margin: 4px 0 0; font-size: clamp(1rem, 4vmin, 1.5rem); font-weight: 800; opacity: .9; }
 
-#screen-reveal { padding-bottom: calc(92px + var(--safe-b)); }
+#screen-reveal .big-card { flex: 1 1 auto; height: auto; min-height: 0; }
 #screen-reveal.active .big-card { animation: popIn .55s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes popIn { from { transform: scale(.3) rotate(-6deg); opacity: 0; } to { transform: none; opacity: 1; } }
 .corner-actions {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  display: flex; justify-content: center; gap: 12px; flex-wrap: wrap;
-  padding: 10px calc(12px + var(--safe-r)) calc(12px + var(--safe-b)) calc(12px + var(--safe-l));
+  flex: none; width: 100%; padding-top: 10px;
+  display: flex; justify-content: center; gap: 12px;
 }
+.corner-actions .small-btn { padding: 0 18px; font-size: clamp(1rem, 4.6vw, 1.25rem); white-space: nowrap; }
 .small-btn {
   min-height: 60px; padding: 0 22px; border-radius: 999px; font-size: 1.25rem;
   background: rgba(255,255,255,.92); color: var(--purple); box-shadow: 0 4px 0 rgba(0,0,0,.25);
 }
 .small-btn.accent { background: linear-gradient(135deg, #ffe259, #ffa751); color: #5a1a00; }
 .small-btn:active { transform: translateY(3px); box-shadow: none; }
+
+/* iPhone: interruptor transparente sobre o botão, para o toque vibrar (ver bindTapHaptic em app.js). */
+.tap-haptic { position: relative; display: flex; justify-content: center; }
+.main-action .tap-haptic { width: 100%; }
+.tap-haptic > input {
+  display: none; position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0;
+  pointer-events: auto;
+}
+.haptic-on .tap-haptic > input { display: block; }
+.tap-haptic > button:disabled + input { display: none; }
 
 /* ============ Sensores ============ */
 .panel {
@@ -466,6 +478,7 @@ h1 { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 900; letter-spacing: -.5p
 
 /* ============ Resultados ============ */
 #screen-results { justify-content: flex-start; overflow-y: auto; }
+#screen-results .results { flex: none; }
 .results {
   width: min(820px, 100%); margin: auto 0; padding: 18px; border-radius: 28px;
   background: rgba(255,255,255,.95); box-shadow: 0 16px 40px rgba(0,0,0,.3); text-align: center;
@@ -544,12 +557,12 @@ h1 { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 900; letter-spacing: -.5p
   .big-emoji { font-size: min(22vh, 18vw, 150px); }
   #screen-reveal { padding: calc(6px + var(--safe-t)) calc(8px + var(--safe-r)) calc(6px + var(--safe-b)) calc(8px + var(--safe-l)); }
   #screen-reveal .big-card { padding: 0 8px 52px; }
-  .corner-actions { position: static; display: contents; }
-  .corner-actions .small-btn {
-    position: absolute; bottom: calc(8px + var(--safe-b)); min-height: 48px; padding: 0 14px; font-size: 1rem; opacity: .9;
+  /* Botões nos cantos, sobre o rodapé do cartão. */
+  .corner-actions {
+    position: absolute; left: 0; bottom: calc(8px + var(--safe-b)); justify-content: space-between; pointer-events: none;
+    padding: 0 calc(8px + var(--safe-r)) 0 calc(8px + var(--safe-l));
   }
-  #btn-home-from-reveal { left: calc(8px + var(--safe-l)); }
-  #btn-spin-again { right: calc(8px + var(--safe-r)); }
+  .corner-actions .small-btn { min-height: 48px; padding: 0 14px; font-size: 1rem; opacity: .9; pointer-events: auto; }
   .big-cat { font-size: 1rem; }
   .play-card { padding-top: calc(54px + var(--safe-t)); padding-bottom: calc(34px + var(--safe-b)); }
   .hud-btn { width: 44px; height: 44px; font-size: 1.2rem; }
@@ -558,10 +571,12 @@ h1 { font-size: clamp(2rem, 8vw, 3.2rem); font-weight: 900; letter-spacing: -.5p
   .panel { padding: 14px; gap: 8px; }
   .panel-emoji { font-size: 2.4rem; }
   #screen-spin { gap: 20px; }
-  .reel { --item-h: clamp(72px, 24vh, 110px); }
+  /* Altura a partir da área visível (--vh), não de vh: no Safari deitado a barra come parte da tela.
+     96px = margens da tela + rótulo + espaço + moldura. */
+  .reel { --item-h: clamp(50px, calc((var(--vh) - 96px - var(--safe-t) - var(--safe-b)) / 3), 110px); }
   .reel-item { padding: 6px 52px; gap: 12px; }
-  .reel-item .e { font-size: clamp(1.7rem, 11vh, 2.5rem); }
-  .reel-item .t { font-size: clamp(1.35rem, 9.5vh, 2.2rem); }
+  .reel-item .e { font-size: clamp(1.4rem, calc(var(--item-h) * .45), 2.5rem); }
+  .reel-item .t { font-size: clamp(1.1rem, calc(var(--item-h) * .38), 2.2rem); }
   .spin-label { font-size: 1.3rem; }
 }
 
