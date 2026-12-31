@@ -157,9 +157,69 @@
     },
   };
 
+  /* ================== Vibração ==================
+   * Android: navigator.vibrate.
+   * iPhone: o Safari não tem navigator.vibrate. O único retorno tátil disponível é o do interruptor
+   * nativo (<input type="checkbox" switch>, iOS 17.4+), usado de duas formas:
+   *  - iosTick(): alterna um interruptor escondido por código. Funciona até o iOS 26.4; do 26.5 em
+   *    diante a Apple só vibra quando o próprio dedo alterna o interruptor, e isto vira um "nada".
+   *  - bindTapHaptic(): interruptor transparente em cima do botão, alternado pelo toque de verdade.
+   */
+  const CAN_VIBRATE = typeof navigator.vibrate === "function";
+  const IOS_SWITCH = !CAN_VIBRATE && navigator.maxTouchPoints > 0 && "switch" in HTMLInputElement.prototype;
+
+  function makeSwitch() {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.setAttribute("switch", "");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    return input;
+  }
+  let iosLabel = null;
+  function iosTick() {
+    if (!iosLabel) {
+      iosLabel = document.createElement("label");
+      iosLabel.setAttribute("aria-hidden", "true");
+      iosLabel.style.display = "none";
+      iosLabel.append(makeSwitch());
+      document.body.append(iosLabel);
+    }
+    iosLabel.click();
+  }
   function vibrate(pattern) {
     if (!settings.vibrate) return;
-    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignorado */ }
+    try {
+      if (CAN_VIBRATE) navigator.vibrate(pattern);
+      else if (IOS_SWITCH) {
+        // O iPhone só dá um toque curto: um por pulso do padrão (índices pares = vibra, ímpares = pausa).
+        let at = 0;
+        [].concat(pattern).forEach((ms, i) => {
+          if (i % 2 === 0) { if (at) setTimeout(iosTick, at); else iosTick(); }
+          at += ms;
+        });
+      }
+    } catch (e) { /* ignorado */ }
+  }
+  /** iPhone: cobre o botão com um interruptor transparente para o toque vibrar. */
+  function bindTapHaptic(btn) {
+    if (!IOS_SWITCH) return;
+    const wrap = document.createElement("span");
+    wrap.className = "tap-haptic";
+    btn.before(wrap);
+    const input = makeSwitch();
+    wrap.append(btn, input);
+    let x = 0, y = 0, dragged = false;
+    input.addEventListener("touchstart", (e) => {
+      x = e.touches[0].clientX; y = e.touches[0].clientY; dragged = false;
+    }, { passive: true });
+    input.addEventListener("touchmove", (e) => {
+      if (Math.hypot(e.touches[0].clientX - x, e.touches[0].clientY - y) > 12) dragged = true;
+    }, { passive: true });
+    input.addEventListener("click", () => {
+      if (!dragged) btn.click(); // arrastar para rolar a página não conta como toque
+      dragged = false;
+    });
   }
 
   /* ================== Wake Lock ================== */
@@ -327,8 +387,81 @@
     document.body.className = "on-" + name;
     current = name;
     if (name === "home" || name === "hub") window.scrollTo(0, 0);
-    if ((name === "home" || name === "hub") && swReloadPending) reloadForUpdate();
+    Nav.sync();
   }
+
+  /* ================== Botão Voltar (Android) / gesto de voltar (iPhone) ==================
+   * O histórico do navegador guarda uma entrada por "nível" aberto: hub = 0, telas = 1, 2, 3…
+   * Navegar pelo jogo só muda o nível desejado; sync() empilha ou desempilha entradas até igualar.
+   * Quando o usuário aperta Voltar, o navegador desempilha uma entrada e stepBack() fecha um nível.
+   */
+  const Nav = {
+    depth: 0,        // entradas nossas no histórico agora
+    leaving: false,  // esperando o popstate de um history.go() nosso
+    queued: false,
+    layers: {},      // telas de games.js / editor.js: { depth(), back() }
+
+    wanted() {
+      const dlg = this.layers.dialog;
+      const extra = dlg ? dlg.depth() : 0;
+      if (current === "hub") return extra;
+      if (current === "home") return 1 + extra;
+      if (current === "play") return $("#exit-overlay").hidden ? 3 : 2;
+      const layer = this.layers[current];
+      return (layer ? layer.depth() : 2) + extra;
+    },
+    stepBack() {
+      const dlg = this.layers.dialog;
+      if (dlg && dlg.depth()) dlg.back();
+      else if (this.layers[current]) this.layers[current].back();
+      else if (current === "home") { if (window.PartyGames) window.PartyGames.showHub(); else show("hub"); }
+      else if (current === "play" && $("#exit-overlay").hidden) openExit();
+      else if (current !== "hub") goHome();
+    },
+    /** Agrupa as mudanças do mesmo toque (ex.: show() + overlay) num ajuste só. */
+    sync() {
+      if (this.queued) return;
+      this.queued = true;
+      queueMicrotask(() => { this.queued = false; this.apply(); });
+    },
+    apply() {
+      if (this.leaving) return;
+      const want = this.wanted();
+      try {
+        while (this.depth < want) {
+          history.pushState({ hu: this.depth + 1 }, "");
+          this.depth++;
+        }
+        if (this.depth > want) {
+          this.leaving = true;
+          history.go(want - this.depth);
+          return;
+        }
+      } catch (e) { this.leaving = false; /* histórico indisponível: segue sem ele */ }
+      if (swReloadPending && (current === "home" || current === "hub")) reloadForUpdate();
+    },
+    onPop(e) {
+      // Link #carta=… aberto com o jogo já aberto: é uma entrada nova, não um "voltar".
+      if (/^#carta=/.test(location.hash) && !(e.state && e.state.hu)) {
+        this.depth++;
+        history.replaceState({ hu: this.depth }, "");
+        return;
+      }
+      const to = (e.state && e.state.hu) || 0;
+      if (!this.leaving) {
+        for (let i = 0; i < 8 && this.wanted() > to; i++) this.stepBack();
+      }
+      this.leaving = false;
+      this.depth = to;
+      this.sync();
+    },
+    init() {
+      try { history.scrollRestoration = "manual"; } catch (e) { /* ignorado */ }
+      // Página recarregada no meio de um jogo: as entradas antigas continuam lá.
+      this.depth = (history.state && history.state.hu) || 0;
+      window.addEventListener("popstate", (e) => this.onPop(e));
+    },
+  };
 
   /* ================== Utilidades de UI ================== */
   let toastTimer = 0;
@@ -481,7 +614,8 @@
 
     $("#tg-sound").setAttribute("aria-checked", String(settings.sound));
     $("#tg-vibrate").setAttribute("aria-checked", String(settings.vibrate));
-    $("#tg-vibrate").hidden = !("vibrate" in navigator);
+    $("#tg-vibrate").hidden = !CAN_VIBRATE && !IOS_SWITCH;
+    document.documentElement.classList.toggle("haptic-on", IOS_SWITCH && settings.vibrate);
 
     const main = $("#btn-main");
     main.textContent = settings.mode === "spin" ? "🎰 GIRAR!" : "⏱️ COMEÇAR RODADA";
@@ -528,6 +662,7 @@
       if (settings.mode === "spin") startSpin();
       else startRoundFlow(true);
     });
+    bindTapHaptic($("#btn-main"));
   }
 
   function goHome() {
@@ -536,6 +671,7 @@
     unlockOrientation();
     $("#rotate-overlay").hidden = true;
     $("#exit-overlay").hidden = true;
+    $("#screen-reveal").style.background = "";
     show("home");
     syncHome();
   }
@@ -576,7 +712,8 @@
 
   /** Mede as posições reais das linhas inicial e sorteada para centralizar sem deriva de subpixel. */
   function measureSpinTrack(state) {
-    const reelMid = state.reel.clientHeight / 2;
+    state.measuredH = state.reel.clientHeight;
+    const reelMid = state.measuredH / 2;
     const startRow = state.strip.children[state.startIdx];
     const targetRow = state.strip.children[state.targetIdx];
     if (!startRow || !targetRow) return;
@@ -760,10 +897,14 @@
 
   function bindSpin() {
     $("#btn-spin-again").addEventListener("click", () => { userKick(); startSpin(); });
-    $("#btn-home-from-reveal").addEventListener("click", () => {
-      $("#screen-reveal").style.background = "";
-      goHome();
-    });
+    bindTapHaptic($("#btn-spin-again"));
+    $("#btn-home-from-reveal").addEventListener("click", goHome);
+    // No iPhone a barra do Safari aparece/some depois do giro do celular: realinha quando a roleta muda de tamanho.
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(() => {
+        if (spinActive && spinActive.reel.clientHeight !== spinActive.measuredH) refitSpin();
+      }).observe($("#reel"));
+    }
   }
 
   /* ================== MODO RODADA ================== */
@@ -801,10 +942,12 @@
       $("#sensor-msg").textContent = "Ativando…";
       const result = await enableSensors(); // requestPermission é chamado síncrono dentro do toque
       btn.disabled = false;
+      if (current !== "sensors") return; // voltou enquanto esperava
+      const go = () => { if (current === "sensors") startCountdown(); };
       if (result === "ok") {
         sensorMode = "tilt";
         $("#sensor-msg").textContent = "Sensores ligados! ✅";
-        setTimeout(startCountdown, 500);
+        setTimeout(go, 500);
       } else {
         sensorMode = "touch";
         const msgs = {
@@ -813,7 +956,7 @@
           unavailable: "Este aparelho/navegador não tem sensores (ou a página não está em HTTPS). Vamos com toques! 👆",
         };
         $("#sensor-msg").textContent = msgs[result] || msgs.unavailable;
-        setTimeout(startCountdown, 1800);
+        setTimeout(go, 1800);
       }
     });
     $("#btn-sensors-off").addEventListener("click", () => {
@@ -1048,6 +1191,7 @@
     $("#btn-exit-continue").addEventListener("click", () => {
       $("#exit-overlay").hidden = true;
       resumeRound();
+      Nav.sync();
     });
     $("#btn-exit-confirm").addEventListener("click", () => {
       $("#exit-overlay").hidden = true;
@@ -1067,6 +1211,7 @@
       if (document.visibilityState === "hidden" && current === "play" && R.playing && !R.paused) {
         pauseRound();
         $("#exit-overlay").hidden = false;
+        Nav.sync();
       }
     });
   }
@@ -1076,6 +1221,7 @@
     pauseRound();
     $("#exit-overlay").hidden = false;
     $("#btn-exit-continue").focus();
+    Nav.sync();
   }
 
   /* ================== DEBUG (?debug=1) ================== */
@@ -1142,8 +1288,8 @@
     const hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (!hadController || swRefreshing) return;
-      if (current === "home" || current === "hub") reloadForUpdate();
-      else swReloadPending = true; // recarrega ao voltar para o início
+      swReloadPending = true; // no meio de um jogo, recarrega só ao voltar para o início
+      Nav.sync();
     });
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("./sw.js").catch(() => { /* offline indisponível */ });
@@ -1169,10 +1315,15 @@
     goHome: () => goHome(),
     toast: (msg, ms) => toast(msg, ms),
     current: () => current,
+    vibrate: (pattern) => vibrate(pattern),
+    /** Botão Voltar: cada tela extra diz quantos níveis ocupa e como fechar um. */
+    navLayer: (name, layer) => { Nav.layers[name] = layer; },
+    navSync: () => Nav.sync(),
   };
 
   /* ================== Início ================== */
   function init() {
+    Nav.init();
     bindCustomCats();
     renderCats();
     bindHome();

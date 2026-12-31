@@ -22,10 +22,7 @@
   };
   const settings = () => Object.assign({ sound: true, vibrate: true }, store.get("hu-settings", {}));
 
-  function vibrate(pattern) {
-    if (!settings().vibrate) return;
-    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignorado */ }
-  }
+  const vibrate = (pattern) => G.vibrate(pattern);
   let audioCtx = null;
   function unlockAudio() {
     try {
@@ -142,7 +139,29 @@
     window.scrollTo(0, 0);
   }
 
+  /* Botão Voltar: configuração e fim de jogo ocupam 1 nível (volta ao hub); telas de jogo, 3:
+   * o 1º Voltar só avisa, o 2º sai para a configuração. Assim um toque sem querer não perde a partida. */
+  let currentGame = "";
+  let barBack = null;    // ação do "← Voltar" da tela que está sendo montada
+  let screenBack = null; // ação da tela atual (null = tela de jogo)
+  let exitArmed = false;
+  let exitTimer = 0;
+  function armExit(on) {
+    clearTimeout(exitTimer);
+    exitArmed = on;
+    if (on) exitTimer = setTimeout(() => { armExit(false); G.navSync(); }, 2800);
+  }
+  G.navLayer("party", {
+    depth: () => (screenBack ? (screenBack === showHub ? 1 : 2) : (exitArmed ? 2 : 3)),
+    back() {
+      if (screenBack) screenBack();
+      else if (exitArmed) openGame(currentGame);
+      else { armExit(true); G.toast("Aperte voltar de novo para sair do jogo."); }
+    },
+  });
+
   function topBar(title, onBack) {
+    barBack = onBack;
     return h("div", { class: "party-top" },
       h("button", { type: "button", class: "party-back", onclick: onBack }, "← Voltar"),
       h("h1", { text: title }));
@@ -152,6 +171,9 @@
   }
 
   function render(nodes, kind) {
+    screenBack = kind === "play" ? null : (barBack || showHub);
+    barBack = null;
+    armExit(false);
     openParty(kind || "setup");
     partyEl.textContent = "";
     for (const n of nodes) if (n) partyEl.append(n);
@@ -883,7 +905,7 @@
   function drawForca() {
     const done = Forca.over;
     render([
-      h("div", { class: "play-box-party" },
+      h("div", { class: "play-box-party forca-box" },
         h("p", { class: "party-help", text: "Categoria: " + Forca.cat }),
         hangmanSvg(Forca.errors),
         h("div", { class: "forca-blanks", text: done ? Forca.word : forcaMask() }),
@@ -900,9 +922,10 @@
               onclick: () => forcaGuess(L),
             }, L);
           })),
-        done ? null : h("label", { class: "party-field" }, "Chutar a palavra inteira",
-          h("input", { id: "forca-full", type: "text", maxlength: "48", placeholder: "Vale tudo ou um erro" })),
-        done ? null : h("button", { type: "button", class: "mid-btn", onclick: forcaGuessFull }, "Chutar palavra"),
+        done ? null : h("div", { class: "forca-guess" },
+          h("label", { class: "party-field" }, "Chutar a palavra inteira",
+            h("input", { id: "forca-full", type: "text", maxlength: "48", placeholder: "Vale tudo ou um erro" })),
+          h("button", { type: "button", class: "mid-btn", onclick: forcaGuessFull }, "Chutar")),
         done ? h("div", { class: "party-actions" },
           h("button", { type: "button", class: "big-btn", onclick: forcaSetup }, "Jogar de novo"),
           h("button", { type: "button", class: "mid-btn", onclick: showHub }, "Outras brincadeiras")) : exitBtn("Sair da Forca")),
@@ -1559,6 +1582,7 @@
   }
 
   function openGame(id) {
+    currentGame = id;
     unlockAudio();
     if (id === "testa") {
       G.show("home");

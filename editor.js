@@ -64,6 +64,7 @@
     dlgBox.append(h("h2", { id: "ed-dialog-title", text: title }), ...(body || []), acts);
     dlgCancel = onCancel || closeDialog;
     dlgEl.hidden = false;
+    G.navSync();
     dlgBox.scrollTop = 0;
     const first = dlgBox.querySelector("input:not([type=checkbox]):not([type=file]), textarea:not([readonly])") ||
       dlgBox.querySelector(".overlay-actions button:not([disabled])");
@@ -76,6 +77,7 @@
     dlgEl.hidden = true;
     dlgBox.textContent = "";
     dlgCancel = null;
+    G.navSync();
     const prev = dlgPrevFocus;
     dlgPrevFocus = null;
     if (prev && document.contains(prev) && typeof prev.focus === "function") {
@@ -171,6 +173,9 @@
   const body = $("#ed-body");
   let view = { name: "list" };
 
+  G.navLayer("dialog", { depth: () => (dlgEl.hidden ? 0 : 1), back: () => { if (dlgCancel) dlgCancel(); } });
+  G.navLayer("editor", { depth: () => (view.name === "list" ? 2 : 3), back: () => back() });
+
   function focusTitle() {
     const t = $("#ed-title");
     if (t) try { t.focus({ preventScroll: true }); } catch (e) { /* ignorado */ }
@@ -188,6 +193,7 @@
     if (view.name === "auto" && v.name !== "auto") abortSearch();
     view = v;
     render();
+    G.navSync();
     window.scrollTo(0, 0);
     focusTitle();
   }
@@ -1321,7 +1327,7 @@
     if (!m) return;
     let code = m[1];
     try { code = decodeURIComponent(code); } catch (e) { /* mantém */ }
-    try { history.replaceState(null, "", location.pathname + location.search); }
+    try { history.replaceState(history.state, "", location.pathname + location.search); }
     catch (e) { try { location.hash = ""; } catch (e2) { /* ignorado */ } }
     decodeCode(code)
       .then((obj) => confirmImport(categoriesFromAny(obj)))
