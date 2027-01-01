@@ -317,7 +317,7 @@
   }
 
   /* ===================== IMPOSTOR ===================== */
-  const Imp = { n: 5, names: [], word: "", impostor: 0, seen: 0, votes: [] };
+  const Imp = { n: 5, names: [], word: "", impostor: 0, starter: 0, seen: 0, votes: [] };
 
   function impostorSetup() {
     render([
@@ -367,15 +367,46 @@
   function impostorNext() {
     Imp.seen++;
     if (Imp.seen < Imp.n) impostorPass();
-    else impostorTalk();
+    else impostorDraw();
+  }
+  /* Sorteia quem abre a rodada entre todos, inclusive o impostor: excluí-lo daria uma pista à mesa. */
+  function impostorDraw() {
+    Imp.starter = Math.floor(Math.random() * Imp.n);
+    const nameEl = h("div", { class: "secret-word", text: "…" });
+    render([
+      h("div", { class: "pass-box" },
+        h("p", { class: "party-help", text: "Celular no meio da mesa!" }),
+        h("h2", { text: "Sorteando quem começa" }),
+        nameEl,
+        exitBtn()),
+    ], "play");
+    const steps = 14;
+    let step = 0;
+    const spin = () => {
+      if (step === steps) {
+        sfx.ok();
+        vibrate(80);
+        impostorTalk();
+        return;
+      }
+      // Percorre a mesa em ordem e termina exatamente no nome sorteado.
+      nameEl.textContent = Imp.names[(Imp.starter + (steps - 1 - step) * (Imp.n - 1)) % Imp.n];
+      sfx.tick();
+      step++;
+      later(spin, step === steps ? 700 : 60 + step * 12);
+    };
+    spin();
   }
   function impostorTalk() {
     render([
       topBar("🕵️ Hora das dicas", showHub),
       h("div", { class: "party-panel" },
+        h("p", { class: "party-help", text: "Quem começa:" }),
+        h("div", { class: "secret-word", text: Imp.names[Imp.starter] }),
         h("p", { text: "Cada pessoa fala UMA palavra ou frase curta ligada ao tema." }),
         h("p", { class: "party-help", text: "Não deixem óbvio demais: o impostor está ouvindo." }),
-        h("ol", null, Imp.names.map((nm) => h("li", { text: nm }))),
+        h("p", { text: "Ordem das dicas:" }),
+        h("ol", null, Imp.names.map((_, i) => h("li", { text: Imp.names[(Imp.starter + i) % Imp.n] }))),
         h("div", { class: "party-actions" },
           h("button", { type: "button", class: "big-btn", onclick: () => { Imp.seen = 0; impostorVotePass(); } }, "IR PARA A VOTAÇÃO"))),
     ]);
